@@ -1,0 +1,971 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="Explore a ray-marched portrait with live expression controls, simulated hair, moonlit water and procedural sound."><title>Sienna · Interactive GLSL portrait</title>
+<style>
+:root{background:#151413;color:#f8f3eb;font:14px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;--rail:64px}
+*{box-sizing:border-box}
+body{margin:0;display:grid;grid-template-rows:minmax(0,1fr) var(--rail);height:100vh;height:100dvh}
+main{position:relative;display:grid;place-items:center;touch-action:none;cursor:grab;user-select:none;overflow:hidden}
+main:active{cursor:grabbing}
+canvas{width:min(100%,(100dvh - var(--rail))*2/3);height:auto;display:block;outline-offset:-3px}
+footer,.controls,.group,.hint{display:flex;align-items:center;gap:10px}
+footer{border-top:1px solid #ffffff14;background:#1b1a19;padding:0 22px;justify-content:space-between}
+.controls{gap:16px}
+.group{padding:3px;gap:2px;border-radius:10px;background:#0d0d0d99}
+button{font:inherit;font-weight:500;font-size:13px;border:0;background:transparent;border-radius:7px;color:#ddd8d4;padding:0 13px;height:34px;cursor:pointer;white-space:nowrap}
+button:hover{color:#fff;background:#ffffff10}
+button:disabled{cursor:default;opacity:.46}
+button[aria-pressed=true]{background:#45423f;color:white;box-shadow:0 1px 4px #1115}
+main[data-move],main[data-move]:active{cursor:move}
+#position{display:flex;align-items:center;gap:1px;border:1px solid #ffffff18;border-radius:9px;background:#ffffff05;padding:3px;height:36px}
+#position button{display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0}
+#position svg{fill:none;stroke:currentColor;stroke-width:1.45;stroke-linecap:round;stroke-linejoin:round}
+#position #move{width:auto;gap:5px;padding:0 7px;font-size:12px}
+#move[aria-pressed=true]{color:#ffdeb4;background:#594638}
+#position #center{color:#eac393}
+#position button:active{background:#594638}
+#save{color:#151412;background:#ede9e1;height:36px}
+#save:enabled:hover{background:white}
+#readout{font-size:12px;color:#bcb6b0;min-width:85px;text-align:right;font-variant-numeric:tabular-nums}
+.hint{color:#bcb6b0;font-size:13px;white-space:nowrap}
+#motion{height:32px;min-width:79px;color:#ecc499;border:1px solid #ecc49944;background:#ecc4990a;padding:0 8px}
+#motion:hover{background:#ecc4991a}
+#motion::before{display:inline-block;width:14px;margin-right:4px;font-size:11px;content:"Ⅱ";font-weight:700}
+#motion[data-paused]::before{content:"▶";font-size:10px}
+#angle,#backdrop{font:inherit;color:#eee8df;height:32px;padding:0 6px;border-radius:7px;cursor:pointer;background:#302e2c;border:1px solid #ffffff1c}
+#angle:hover,#backdrop:hover{background:#403e3b}
+#gaze{display:flex;align-items:center;gap:7px;background:#ffffff05;border:1px solid #ffffff18;border-radius:9px;height:36px;padding:0 4px 0 10px;font-weight:500;color:#eee8df}
+#gazePad{position:relative;width:84px;height:27px;touch-action:none;cursor:crosshair;user-select:none;border-radius:6px;border:1px solid #ffffff22;background:linear-gradient(#ffffff24,#ffffff24) center/1px 100% no-repeat,linear-gradient(#ffffff24,#ffffff24) center/100% 1px no-repeat,radial-gradient(#ffffff30 1px,transparent 1.5px) center/10px 10px,#141312}
+#gazeDot{position:absolute;width:8px;height:8px;transform:translate(-50%,-50%);background:#f1c698;box-shadow:0 0 0 2px #ecc49933;border-radius:50%;pointer-events:none}
+#gazeDot[data-auto]{background:#3e3934;border:1px solid #ccc;box-shadow:none}
+#lookAt,#sound,#expressions{display:flex;align-items:center;justify-content:center;gap:5px;font-size:12px;height:26px;padding:0 7px;border:1px solid #fff2}
+#lookAt[aria-pressed=true],#sound[aria-pressed=true],#expressions[aria-pressed=true]{color:#ffdeb4;background:#594638}
+#sound,#expressions{height:32px}
+#expressions{padding:0 9px}
+#expressions .shortText{display:none}
+@media(max-width:1110px){#expressions .shortText{display:inline}}
+#expressions::before{content:"";width:6px;height:6px;flex:none;border-radius:50%;border:1px solid #ada59d}
+#expressions[aria-pressed=true]::before{background:#f5c892;border-color:#f5c892}
+#eyeRange{flex:none;width:clamp(176px,13vw,222px)}
+#eyeRange label{width:auto;white-space:nowrap;margin:0 4px}
+#eyeRange output{min-width:38px}
+#eyeSize{flex:1;width:0}
+#musicGroup{display:flex;align-items:center;gap:2px}
+#source{height:30px;color:#dbd1c8;background:#292725;border:1px solid #fff2;font:inherit;border-radius:6px;cursor:pointer}
+@media(max-width:875px){#source{width:20px}#musicGroup .wideText{display:none}}
+#sound[aria-pressed=false] .waves,#sound[aria-pressed=true] .mute{display:none}
+#status{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:#151413b3;color:#f2efec;font-size:12px;border-radius:18px;padding:7px 14px;pointer-events:none;white-space:nowrap}
+:focus-visible{outline:2px solid #ecbf91;outline-offset:1px}
+.adjustments{display:flex;gap:inherit;align-items:center}
+.range{display:flex;gap:4px;align-items:center;padding:0 3px;border:1px solid #ffffff18;background:#ffffff05;border-radius:9px;height:36px}
+.range button{width:29px;padding:0;font-size:21px;font-weight:400;line-height:1}
+.range input{width:clamp(95px,7.4vw,148px);min-width:0;accent-color:#ecc499;height:28px;margin:0;cursor:pointer}
+.range label{font-size:13px;font-weight:500;margin:0 6px;color:#eee8df}
+#autoMouth{width:43px;height:26px;margin-right:2px;font-size:12px;border:1px solid #fff2}
+#autoMouth[aria-pressed=true]{color:#ffdeb4;background:#594638}
+.range output{min-width:50px;text-align:center;font-size:12px;font-variant-numeric:tabular-nums;color:#f8ede0}
+@media(max-width:3230px){.hint .drag,.hint>svg,#readout{display:none}footer{padding:0 11px}.controls{gap:8px}button{padding:0 10px}}
+@media(max-width:2860px){:root{--rail:102px}footer{flex-direction:column;justify-content:center;gap:9px}.hint{font-size:12px}#readout{display:inline-block;text-align:center;min-width:0}.controls{gap:8px}button{font-size:12px;padding:0 10px}.group{gap:0}}
+@media(max-width:1660px){:root{--rail:143px}footer{gap:6px;padding:0 5px}.controls{flex-wrap:wrap;width:min(99%,1060px);gap:6px;justify-content:center}.adjustments{order:-1;flex:0 0 100%}.range{flex:1}.range input{flex:1;width:0}.range button{width:30px}button{padding:0 2.2vw}}
+@media(max-width:899px){:root{--rail:182px}.adjustments{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-width:660px}.range label{width:48px}.range output{min-width:43px}}
+@media(max-width:499px){.adjustments{display:flex;flex-direction:column}.range{width:min(100%,384px)}.range label{width:55px}.range button{width:32px}button{padding:0 1.35vw}}
+@media(max-width:560px){.hint{gap:5px}.wideText{display:none}#angle{max-width:110px}#lookAt{padding:0 5px}#gaze{padding-left:6px;gap:5px}#gazePad{width:68px}}
+@media(max-width:410px){#angle{max-width:92px}#motion{min-width:62px;padding:0 3px}#sound{padding:0 4px}#gaze{font-size:11px}#gazePad{width:55px}}
+@media(max-width:379px){.hint{gap:4px;font-size:11px}button{font-size:11px;padding:0 1vw}#angle{max-width:75px}#gaze{padding-left:3px;gap:4px}}
+@media(max-width:1290px){.hint #readout{display:none}.hint{gap:6px}}
+@media(max-width:1110px){#backdrop{max-width:95px}.hint .wideText{display:none}#angle{max-width:116px}#gazePad{width:65px}}
+@media(max-width:570px){#backdrop{max-width:80px}#source{width:20px}#angle{max-width:87px}.hint{gap:4px}.hint #readout,#gaze>span{display:none}#motion{min-width:62px}}
+@media(max-width:820px){:root{--rail:222px}.hint{display:grid;grid-template-columns:auto auto auto auto;grid-template-rows:auto auto;align-items:center;justify-items:center;column-gap:8px}#eyeRange{grid-column:3;grid-row:1}#musicGroup{grid-column:4;grid-row:1}#source{width:74px}#expressions{grid-column:2;grid-row:1}#musicGroup .wideText{display:none}#gaze{grid-column:3/5;grid-row:2}#angle{grid-column:1;grid-row:2}#backdrop{grid-column:2;grid-row:2;max-width:89px}}
+@media(max-width:499px){:root{--rail:302px}}
+@media(max-width:310px){:root{--rail:306px}.group{flex-basis:100%;justify-content:center}}
+@media(max-width:740px){.controls>button,.group button{padding:0 8px}}
+@media(max-width:590px){#position [data-nudge]{display:none}}
+@media(max-width:455px){.controls{gap:4px}.controls>button,.group button{padding:0 5px}}
+@media(max-width:379px){#position #move span{display:none}#position #move{padding:0 5px}.controls>button,.group button{padding:0 4px}}
+@media(max-width:510px){.hint{column-gap:5px}#source{width:23px}#expressions{padding:0 5px}#gazePad{width:75px}}
+@media(max-width:379px){.hint{column-gap:3px}#expressions{padding:0 3px;font-size:11px;gap:4px}#gazePad{width:59px}#source{width:20px}#backdrop{max-width:75px}#angle{max-width:76px}}
+@media(max-width:899px){#eyeRange{width:164px}#eyeRange label{font-size:12px}}
+@media(max-width:425px){
+    #eyeRange{display:grid;grid-template-columns:1fr auto;grid-template-rows:14px 18px;gap:0;width:clamp(88px,calc(100vw - 259px),145px);padding:1px 4px}
+    #eyeRange label,#eyeRange output{font-size:11px;margin:0;min-width:0}
+    #eyeSizeValue{grid-column:2;grid-row:1}
+    #eyeSize{grid-column:1/3;grid-row:2;width:100%;height:18px}
+}
+</style>
+</head>
+<body>
+<main>
+<canvas width="960" height="1440" tabindex="0" role="img" aria-label="Sienna. Drag or use the arrow keys to rotate. Choose Move or Shift-drag to reposition. Scroll to zoom and double-click to reset."></canvas>
+<div id="status" role="status">Rendering portrait…</div>
+</main>
+<footer>
+<div class="hint"><button id="motion" title="Pause motion for a detailed still">Pause</button>
+<button id="expressions" aria-pressed="true" aria-label="Auto expressions" title="Stop automatic expressions"><span>Auto<span class="wideText"> expressions</span><span class="shortText"> face</span></span></button>
+<div id="eyeRange" class="range">
+<label for="eyeSize">Eye size</label>
+<input id="eyeSize" type="range" min="0" max="100" step="1" value="0" aria-keyshortcuts="E" aria-valuetext="0%, original" title="0% original · 100% cartoon · E to compare with original">
+<output id="eyeSizeValue" for="eyeSize">0%</output>
+</div>
+<div id="musicGroup"><button id="sound" aria-label="Music" title="Play procedural music" aria-pressed="false">
+<svg width="16" height="16" viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" fill="none" aria-hidden="true"><path d="M2 7h3l5-4v14l-5-4H2Z"/><path class="waves" d="M13 7q3 3 0 6m3-9q5 6 0 12"/><path class="mute" d="m14 8 4 4m0-4-4 4"/></svg><span class="wideText">Music</span>
+</button><select id="source" aria-label="Music source" title="Music source">
+<option value="glsl">GLSL</option><option value="choose">File…</option></select>
+<input type="file" id="localAudio" accept="audio/*" hidden></div>
+<svg aria-hidden="true" width="20" height="18" viewBox="0 0 24 20" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.55"><path d="M14 15c5-.5 8-2.4 8-5.1S17.4 5 12 5 2 7 2 10c0 2.4 3.2 4.5 8 5m-3-3 3 3-3 2.5"/></svg><span class="drag">Drag to rotate</span>
+<select id="angle" aria-label="Camera angle" title="Choose a camera angle">
+<option value="front">Front</option>
+<option value="threequarter">Three-quarter</option>
+<option value="reference">Reference angle</option>
+<option value="left">Facing left</option>
+<option value="right">Facing right</option>
+<option value="back">Back</option>
+<option value="below">Under jaw</option>
+<option value="custom" disabled>Custom angle</option>
+</select>
+<select id="backdrop" aria-label="Background" title="Portrait background">
+<option value="0">Moonlight</option><option value="1">City lights</option><option value="2">Studio</option>
+</select>
+<div id="gaze" role="group" aria-label="Gaze">
+<span>Gaze</span>
+<div id="gazePad" tabindex="0" role="group" aria-label="Eye direction. Drag or use the arrow keys. Home looks straight ahead." title="Drag or use arrow keys. Double-click to look straight ahead."><span id="gazeDot"></span></div>
+<button id="lookAt" aria-label="Look at camera" aria-pressed="true" title="Follow camera or look straight ahead"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 10Q10 -2 19 10Q10 22 1 10Z"/><circle cx="10" cy="10" r="3"/></svg><span class="wideText">Camera</span></button>
+</div>
+<span id="readout"></span></div>
+<div class="controls">
+<div class="group" role="group" aria-label="Shading">
+<button aria-pressed="true" data-mode="0">Portrait</button><button aria-pressed="false" data-mode="1" title="Neutral lighting with hair and earrings">Clay</button><button aria-pressed="false" data-mode="3" title="Inspect the face, jaw and neck without hair or jewelry">Sculpt</button>
+</div>
+<div class="adjustments">
+<div class="range">
+<label for="smile">Smile</label>
+<input id="smile" type="range" min="0" max="200" step="1" value="100" aria-valuetext="100%, full smile" title="0% neutral · 100% full smile · 200% laugh · Double-click for 100%">
+<output id="smileValue" for="smile">100%</output>
+</div>
+<div class="range">
+<label for="mouth">Mouth</label>
+<input id="mouth" type="range" min="0" max="100" step="1" value="55" aria-valuetext="55%, following smile" title="Closed to open · drag to set manually">
+<output id="mouthValue" for="mouth">55%</output>
+<button id="autoMouth" aria-pressed="true" title="Follow the Smile slider" aria-label="Match mouth opening to smile">Link</button>
+</div>
+<div class="range">
+<label for="brows">Brows</label>
+<input id="brows" type="range" min="-100" max="100" step="1" value="0" aria-valuetext="Neutral" title="Lowered · neutral · raised">
+<output id="browValue" for="brows">0%</output>
+</div>
+<div class="range" role="group" aria-label="Magnification">
+<button id="zoomOut" aria-label="Zoom out" title="Zoom out (−)">−</button>
+<input id="zoom" type="range" min="80" max="500" step="1" value="100" aria-label="Zoom" aria-valuetext="100%">
+<button id="zoomIn" aria-label="Zoom in" title="Zoom in (+)">+</button>
+<output id="zoomValue" for="zoom">100%</output>
+</div>
+</div>
+<div id="position" role="group" aria-label="Model position">
+<button id="move" aria-label="Move model" aria-pressed="false" title="Move with drag or arrow keys. Shift-drag also works in rotate mode."><svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 1v16M1 9h16M6 4l3-3 3 3M6 14l3 3 3-3M4 6 1 9l3 3M14 6l3 3-3 3"/></svg><span>Move</span></button>
+<button data-nudge="-1,0" aria-label="Move left" title="Move left"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path transform="rotate(180 8 8)" d="M2 8h12m-5-5 5 5-5 5"/></svg></button>
+<button data-nudge="0,-1" aria-label="Move up" title="Move up"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path transform="rotate(-90 8 8)" d="M2 8h12m-5-5 5 5-5 5"/></svg></button>
+<button data-nudge="0,1" aria-label="Move down" title="Move down"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path transform="rotate(90 8 8)" d="M2 8h12m-5-5 5 5-5 5"/></svg></button>
+<button data-nudge="1,0" aria-label="Move right" title="Move right"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path transform="rotate(0 8 8)" d="M2 8h12m-5-5 5 5-5 5"/></svg></button>
+<button id="center" title="Center model (C)" aria-label="Center model"><svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.4"/><path d="M10 1v4m0 10v4M1 10h4m10 0h4"/><circle cx="10" cy="10" r="1.2" fill="currentColor" stroke="none"/></svg></button>
+</div>
+<button id="reset" title="Restore opening view, full smile and neutral brows">Reset</button>
+<button id="save" disabled>Save PNG</button>
+</div>
+</footer>
+<script id="image" type="text/glsl">
+/*GLSL*/
+</script>
+<script>
+'use strict';
+const $=s=>document.querySelector(s);
+const canvas=$('canvas'), ctx=canvas.getContext('2d',{alpha:false});
+const statusLine=$('#status'),stage=$('main'),saveButton=$('#save');
+const cpu="/*WASM*/";
+const sources=$('#image').textContent;
+const tile=12;
+const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+function renderer(){
+    const surface=document.createElement('canvas');
+    surface.width=1440;
+    surface.height=2160;
+    const gl=surface.getContext('webgl2',{alpha:false,antialias:false,depth:false,preserveDrawingBuffer:true});
+    if(!gl || gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1]<tile)throw Error('Point rendering unavailable');
+    const program=gl.createProgram();
+    function compile(type,source){
+        const shader=gl.createShader(type);
+        gl.shaderSource(shader,'#version 300 es\n'+source);
+        gl.compileShader(shader);
+        if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader));
+        gl.attachShader(program,shader);
+        gl.deleteShader(shader);
+    }
+    // A grid of point sprites invokes the fragment shader. No triangle
+    // primitive, vertex buffer, attribute, image or texture is used.
+    compile(gl.VERTEX_SHADER,`
+        uniform vec2 size;
+        void main(){
+            int columns=int(size.x)/12;
+            vec2 q=vec2(gl_VertexID%columns,gl_VertexID/columns)+.5;
+            gl_Position=vec4(q*24./size-1.,0.,1.);
+            gl_PointSize=12.;
+        }`);
+    compile(gl.FRAGMENT_SHADER,`
+        precision highp float;
+        precision highp int;
+        uniform vec3 iResolution;
+        uniform int materialMode,fastPass,backdropMode;
+        uniform float eyeSizeControl;
+        uniform vec3 viewPose,gazeControl;
+        uniform vec2 modelOffset;
+        uniform float smileControl,motionTime,browControl;
+        uniform float mouthControl;
+        uniform vec4 hairSwing,hoopSwing,necklaceSwing;
+        #define SIENNA_VIEWER
+        out vec4 result;
+        #define AA 2
+        #define MODE materialMode
+        `+sources+'\nvoid main(){mainImage(result,gl_FragCoord.xy);}');
+    gl.linkProgram(program);
+    if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+    gl.useProgram(program);
+    const loc=name=>gl.getUniformLocation(program,name);
+    const res=loc('iResolution'),size=loc('size'),mode=loc('materialMode'),backdrop=loc('backdropMode'),eyes=loc('eyeSizeControl');
+    const pose=loc('viewPose'),offset=loc('modelOffset'),quality=loc('fastPass'),smile=loc('smileControl'),brows=loc('browControl'),time=loc('motionTime');
+    const gaze=loc('gazeControl'),mouth=loc('mouthControl'),locks=loc('hairSwing'),hoops=loc('hoopSwing'),chain=loc('necklaceSwing');
+    async function flush(){
+        const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+        if(!fence)throw Error('WebGL context lost');
+        gl.flush();
+        try{
+            for(;;){
+                await nextFrame();
+                const s=gl.clientWaitSync(fence,0,0);
+                if(s===gl.WAIT_FAILED||gl.isContextLost())throw Error('WebGL unavailable');
+                if(s!==gl.TIMEOUT_EXPIRED)return;
+            }
+        }finally{gl.deleteSync(fence)}
+    }
+    // A single shaded sample per pixel keeps lashes and hair in motion.
+    // Resize in complete rows of tiles, with hysteresis to avoid flicker.
+    let liveWidth=480,meanMs=40,frames=0;
+    return async (view,pass,cancelled)=>{
+        const start=performance.now();
+        const w=pass===3||pass===0?liveWidth:pass===1?648:1440,h=w*1.5;
+        gl.viewport(0,0,w,h);
+        gl.uniform3f(res,w,h,1);
+        gl.uniform2f(size,w,h);
+        gl.uniform3f(pose,view.yaw,view.pitch,view.zoom);
+        gl.uniform2f(offset,view.panX,view.panY);
+        gl.uniform1f(smile,view.smile);
+        gl.uniform1f(brows,view.brows);
+        gl.uniform1f(mouth,view.mouth);
+        gl.uniform3f(gaze,...eyeTarget(view));
+        gl.uniform4fv(locks,view.swing,0,4);
+        gl.uniform4fv(hoops,view.swing,4,4);
+        gl.uniform4fv(chain,view.swing,8,4);
+        gl.uniform1f(time,view.time);
+        gl.uniform1i(mode,view.mode);
+        gl.uniform1i(backdrop,view.backdrop);
+        gl.uniform1f(eyes,view.eyeSize);
+        gl.uniform1i(quality,pass===3||pass===0?1:0);
+        // Bound outstanding high-resolution work so a new drag takes priority.
+        const rows=h/tile,batch=pass===2?30:rows;
+        for(let i=0;i<rows;i+=batch){
+            gl.drawArrays(gl.POINTS,i*w/tile,Math.min(batch,rows-i)*w/tile);
+            await flush();
+            if(cancelled())return;
+        }
+        if(gl.isContextLost()||gl.getError())throw Error('GPU context lost');
+        canvas.width=w;canvas.height=h;
+        ctx.drawImage(surface,0,surface.height-h,w,h,0,0,w,h);
+        if(pass===0||pass===3){
+            const elapsed=Math.min(165,performance.now()-start);
+            meanMs=.81*meanMs+.19*elapsed;
+            if(++frames%10===0){
+                if(meanMs>53)liveWidth=Math.max(264,liveWidth-48);
+                if(meanMs<30)liveWidth=Math.min(792,liveWidth+24);
+            }
+        }
+        canvas.dataset.renderer='WebGL 2';
+    };
+}
+function bindings(){
+    return {env:{atan2f:Math.atan2,powf:Math.pow,exp2f:x=>2**x}};
+}
+// Render the GLSL Sound pass once, then let the audio device loop
+// it independently of frame rate, pointer activity and PNG export.
+// Share one compiled module across expression sampling, music and CPU rendering.
+const compiled=WebAssembly.compile(Uint8Array.from(atob(cpu),c=>c.charCodeAt(0)));
+const soundButton=$('#sound');
+const musicSource=$('#source');
+const recordings=new Map();
+let music,loop,localTrack;
+const localAudio=$('#localAudio');
+function soundStatus(){
+    const name=musicSource.value==='glsl'?'the GLSL rendition':localTrack.name;
+    const on=music?.state==='running';
+    soundButton.setAttribute('aria-pressed',String(on));
+    soundButton.title=(on?'Pause ':'Play ')+name;
+    musicSource.title='Music source · '+name;
+}
+soundStatus();
+async function synthesize(context){
+    const rate=44100;
+    const instance=new WebAssembly.Instance(await compiled,bindings());
+    const api=instance.exports;
+    const frames=api.soundLength(rate);
+    const buffer=context.createBuffer(2,frames,rate);
+    const left=buffer.getChannelData(0),right=buffer.getChannelData(1);
+    for(let i=0;i<frames;i+=8192){
+        const n=Math.min(8192,frames-i);
+        api.renderSound(rate,i,n);
+        const block=new Float32Array(api.memory.buffer,api.soundSamples.value,n*2);
+        for(let k=0;k<n;k++){
+            left[i+k]=block[2*k];
+            right[i+k]=block[2*k+1];
+        }
+        if(i%32768===0)await nextFrame();
+    }
+    return buffer;
+}
+async function startMusic(){
+    const source=musicSource.value;
+    if(!recordings.has(source)){
+        recordings.set(source,await (source==='glsl'?synthesize(music):music.decodeAudioData(await localTrack.arrayBuffer())));
+    }
+    if(loop){loop.stop();loop.disconnect()}
+    loop=music.createBufferSource();
+    loop.buffer=recordings.get(source);
+    loop.loop=true;
+    const volume=music.createGain();
+    volume.gain.value=.44;
+    loop.connect(volume).connect(music.destination);
+    loop.start();
+}
+async function playMusic(switching){
+    soundButton.disabled=musicSource.disabled=true;
+    const label=soundButton.querySelector('span');
+    label.textContent='…';
+    try{
+        if(!music)music=new AudioContext();
+        if(switching){
+            if(loop)await startMusic();
+        }else if(loop&&music.state==='running')await music.suspend();
+        else{
+            await music.resume();
+            if(!loop)await startMusic();
+        }
+        soundStatus();
+    }catch(err){
+        console.error('Music',err);
+        if(music)await music.close().catch(()=>{});
+        loop=music=null;
+        soundStatus();
+        soundButton.title='Could not play music. Click to try again.';
+    }finally{
+        label.textContent='Music';
+        soundButton.disabled=musicSource.disabled=false;
+    }
+}
+soundButton.onclick=()=>playMusic(false);
+musicSource.onchange=()=>{
+    if(musicSource.value==='choose'){
+        musicSource.value=localTrack&&musicSource.dataset.choice==='file'?'file':'glsl';
+        localAudio.value='';
+        localAudio.click();
+        return;
+    }
+    musicSource.dataset.choice=musicSource.value;
+    if(loop)playMusic(true);
+    else soundStatus();
+};
+localAudio.onchange=()=>{
+    const track=localAudio.files[0];
+    if(!track)return;
+    localTrack=track;
+    recordings.delete('file');
+    if(!musicSource.querySelector('[value=file]'))musicSource.add(new Option('Local','file'),1);
+    musicSource.value='file';
+    musicSource.onchange();
+};
+function eyeTarget(view){
+    return view.manual?[view.aimX,view.aimY,1]:[view.glanceX??0,view.glanceY??0,0];
+}
+function renderSegment(exports,w,h,index,n,view,quick){
+    exports.render(w,h,index,n,view.mode,view.yaw,view.pitch,view.zoom,quick?1:0,view.smile??1,view.time??0,
+                   view.brows??0,view.mouth??-1,...(view.swing??new Float32Array(12)),...eyeTarget(view),view.backdrop??0,view.panX??0,view.panY??0,view.eyeSize??0);
+    return new Uint8ClampedArray(exports.memory.buffer,exports.pixels.value,n*4).slice();
+}
+function workerMain(){
+    let api;
+    self.onmessage=({data})=>{
+        if(!api)api=new WebAssembly.Instance(data.module,bindings()).exports;
+        const pixels=renderSegment(api,data.w,data.h,data.start,data.count,data.view,data.quick);
+        self.postMessage({start:data.start,pixels},[pixels.buffer]);
+    };
+}
+async function software(){
+    const module=await compiled;
+    const workers=[];
+    try{
+        const code=[bindings,eyeTarget,renderSegment,workerMain].map(f=>f.toString()).join('\n')+'\nworkerMain()';
+        const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
+        try{
+            for(let i=0;i<Math.min(8,navigator.hardwareConcurrency||4);i++)workers.push(new Worker(url));
+        }finally{URL.revokeObjectURL(url)}
+    }catch(e){console.info('Single-threaded rendering',e)}
+    const api=new WebAssembly.Instance(module,bindings()).exports;
+    return async(view,pass,cancelled)=>{
+        const quick=pass===0||pass===3,w=quick?(workers.length?144:80):pass===1?312:960,h=w*1.5;
+        const frame=new ImageData(w,h);
+        let start=0,done=0;
+        function accept(index,pixels){
+            frame.data.set(pixels,index*4);
+            done+=pixels.length/4;
+            if(pass===2&&!cancelled())message('CPU render · '+Math.floor(done*100/(w*h))+'%');
+        }
+        if(workers.length){
+            try{
+                await Promise.all(workers.map(worker=>new Promise((resolve,reject)=>{
+                    function submit(){
+                        if(cancelled()||start>=w*h){resolve();return}
+                        const count=Math.min(quick?720:2400,w*h-start);
+                        worker.postMessage({module,w,h,start,count,view,quick});
+                        start+=count;
+                    }
+                    worker.onmessage=({data})=>{accept(data.start,data.pixels);submit()};
+                    worker.onerror=reject;
+                    submit();
+                })));
+            }catch(e){
+                for(const worker of workers)worker.terminate();
+                workers.length=0;
+                done=0;
+            }
+        }
+        if(!workers.length){
+            for(let i=0;i<w*h&&!cancelled();i+=1152){
+                const n=Math.min(1152,w*h-i);
+                accept(i,renderSegment(api,w,h,i,n,view,quick));
+                if(i%3456===0)await nextFrame();
+            }
+        }
+        if(cancelled())return;
+        canvas.width=w;canvas.height=h;
+        ctx.putImageData(frame,0,0);
+        canvas.dataset.renderer='WebAssembly';
+    };
+}
+
+// Yaw and pitch drive the upper locks, tips, two hoops, chain and pendant.
+// A rotation of the support leaves the hanging mass behind. Integrate
+// the free, underdamped motion exactly between input and frame timestamps.
+class Inertia {
+    constructor(){
+        this.modes=[
+            // frequency (rad/s), damping ratio, coupling and travel limits for yaw and pitch
+            [14.2,.56,.36,.16,.089,.029],
+            [8.8,.46,.59,.23,.177,.057],
+            [18.3,.242,2.8,1.64,.43,.245],
+            [23.8,.288,2.36,1.32,.37,.218],
+            // Sliding against the chest damps the chain quickly (scene units).
+            // The drop continues to pivot on its bail (radians).
+            [10.9,.62,14.,6.2,4.2,1.28],
+            [15.7,.34,.8,.41,.218,.109]
+        ];
+        this.x=new Float64Array(this.modes.length*2);
+        this.v=new Float64Array(this.x.length);
+        this.reset();
+    }
+    reset(){
+        this.x.fill(0);
+        this.v.fill(0);
+        this.last=null;
+        this.active=false;
+    }
+    sample(now,yaw=0,pitch=0){
+        const dt=this.last===null?0:Math.max(0,(now-this.last)/1000);
+        this.last=now;
+        let active=false;
+        const result=new Float32Array(this.x.length);
+        this.modes.forEach(([w,z,gy,gp,ly,lp],i)=>{
+            const a=w*z,b=w*Math.sqrt(1-z*z),decay=Math.exp(-a*dt);
+            const c=decay*Math.cos(b*dt),s=decay*Math.sin(b*dt)/b;
+            for(let j=0;j<2;j++){
+                const k=2*i+j,x=this.x[k],v=this.v[k];
+                const limit=j?lp:ly,drive=j?pitch*gp:yaw*gy;
+                const next=c*x+s*(v+a*x)+drive;
+                const speed=c*v-s*(a*v+w*w*x);
+                // Bound stored energy on fast spins and reversals.
+                const scale=Math.max(1,Math.hypot(next,speed/w)/(1.8*limit));
+                this.x[k]=next/scale;
+                this.v[k]=speed/scale;
+                result[k]=limit*Math.tanh(this.x[k]/limit);
+                if(Math.abs(this.x[k])+Math.abs(this.v[k])/w>.00028)active=true;
+            }
+        });
+        this.active=active;
+        if(!active){this.reset();result.fill(0)}
+        return result;
+    }
+}
+const inertia=new Inertia();
+const home={yaw:0,pitch:0,zoom:1,panX:0,panY:0,smile:1,mouth:-1,brows:0,manual:false,aimX:0,aimY:0,glanceX:0,glanceY:0,time:0,swing:new Float32Array(inertia.x.length)};
+const mouthSlider=$('#mouth'),autoMouth=$('#autoMouth');
+const pad=$('#gazePad'),dot=$('#gazeDot');
+const motionButton=$('#motion'),faceButton=$('#expressions');
+const moveButton=$('#move'),centerButton=$('#center');
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+let playing=!reducedMotion.matches;
+let shown=home;
+let lastFrame=0,animationFrame=0,exporting=false;
+const eyeSizeSlider=$('#eyeSize');
+const view={...home,mode:0,backdrop:0,eyeSize:eyeSizeSlider.valueAsNumber/100};
+let lastEyeSize=Number(eyeSizeSlider.max);
+function setEyeSize(percent){
+    if(percent>0)lastEyeSize=percent;
+    view.eyeSize=percent/100;
+    eyeSizeSlider.valueAsNumber=percent;
+    const endpoint=percent===0?', original':percent===100?', cartoon':'';
+    eyeSizeSlider.setAttribute('aria-valuetext',percent+'%'+endpoint);
+    $('#eyeSizeValue').textContent=percent+'%';
+    redraw();
+}
+eyeSizeSlider.oninput=()=>setEyeSize(eyeSizeSlider.valueAsNumber);
+$('#backdrop').onchange=event=>{
+    view.backdrop=Number(event.target.value);
+    view.mode=0;
+    redraw();
+};
+const angleMenu=$('#angle'),smileSlider=$('#smile'),browSlider=$('#brows');
+const zoomSlider=$('#zoom'),zoomOut=$('#zoomOut'),zoomIn=$('#zoomIn');
+const minZoom=Number(zoomSlider.min)/100,maxZoom=Number(zoomSlider.max)/100;
+const front=-Number(sources.match(/const\s+float\s+openingYaw\s*=\s*([.0-9]+)/)?.[1]??0);
+const cameras={
+    front:[front,0],threequarter:[front+.493,0],reference:[front-.289,.032],left:[front+Math.PI/2,0],
+    right:[front-Math.PI/2,0],back:[front+Math.PI,0],below:[front,.38]
+};
+const clamp=(a,lo,hi)=>Math.max(lo,Math.min(hi,a));
+const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+let device,usingCPU=false,working=false,revision=0,delay,pending=null,pointer=null;
+// The viewer samples the Image pass's pose once per frame. Both renderers
+// and all three controls receive the same numbers, even during a slow render.
+let faceAPI,faceValues,automatic=null,returnGaze=null;
+compiled.then(module=>{
+    faceAPI=new WebAssembly.Instance(module,bindings()).exports;
+    faceValues=new Float32Array(faceAPI.memory.buffer,faceAPI.faceValues.value,5);
+}).catch(error=>{
+    console.error('Automatic expressions unavailable',error);
+    stopExpressions();
+    faceButton.disabled=true;
+    faceButton.title='Automatic expressions unavailable';
+});
+function opening(face){
+    if(face.mouth>=0)return face.mouth;
+    const t=clamp((face.smile-.18)/.82,0,1),s=t*t*(3-2*t);
+    // Same linked jaw curve as expression() in core.glsl.
+    const laugh=clamp(face.smile-1,0,1);
+    return .55*s*(1+.34*(1-s))+.45*laugh*laugh*(3-2*laugh);
+}
+// A frozen Auto pose has a numeric jaw opening too. Only an explicit
+// Mouth adjustment or unlink should keep Smile from driving the jaw.
+let manualMouth=false;
+function startExpressions(){
+    manualMouth=false;
+    if(faceButton.disabled)return;
+    view.mouth=opening(view);
+    automatic={start:view.time,seed:Math.random()*81,initial:[view.smile,view.brows,view.mouth]};
+    faceButton.setAttribute('aria-pressed','true');
+    faceButton.title='Stop automatic expressions';
+}
+function sampleFace(){
+    if(automatic&&faceAPI){
+        const {start,seed,initial}=automatic;
+        faceAPI.sampleExpression(Math.max(0,view.time-start),seed,...initial);
+        [view.smile,view.brows,view.mouth,view.glanceX,view.glanceY]=faceValues;
+    }
+    // Finish the current glance smoothly if the sliders interrupt it.
+    if(returnGaze){
+        const t=clamp((view.time-returnGaze.time)/.16,0,1);
+        const remaining=1-t*t*(3-2*t);
+        view.glanceX=returnGaze.glanceX*remaining;
+        view.glanceY=returnGaze.glanceY*remaining;
+        if(t===1)returnGaze=null;
+    }
+}
+function stopExpressions(){
+    if(!automatic)return;
+    // Capture the expression already on screen. A CPU frame may still be pending.
+    view.smile=shown.smile;
+    view.brows=shown.brows;
+    view.mouth=opening(shown);
+    view.glanceX=shown.glanceX;
+    view.glanceY=shown.glanceY;
+    returnGaze=shown;
+    automatic=null;
+    faceButton.setAttribute('aria-pressed','false');
+    faceButton.title='Resume automatic expressions from this pose';
+}
+function message(label){
+    statusLine.textContent=label;
+    statusLine.hidden=!label;
+}
+async function render(job){
+    // Complete an in-flight draft, skip obsolete refinements, then render
+    // the newest pointer position. This keeps even the CPU path moving.
+    const stale=()=>job.id!==revision&&(job.pass===1||job.pass===2||job.pass===3&&(!playing||exporting));
+    if(!usingCPU){
+        try{
+            if(!device)device=renderer();
+            await device(job.view,job.pass,stale);
+            return;
+        }catch(error){
+            console.info('Using software rendering.',error);
+            usingCPU=true;
+            device=await software();
+        }
+    }
+    if(!stale())await device(job.view,job.pass,stale);
+}
+async function queue(pass){
+    pending={id:revision,view:{...view},pass};
+    if(working)return;
+    working=true;
+    try{
+        while(pending){
+            const job=pending;
+            pending=null;
+            await render(job);
+            if(job.id!==revision)continue;
+            shown=job.view;
+            if(automatic)syncFace(shown);
+            if(job.pass===1){
+                if(!pending)pending={...job,pass:2};
+            }else if(job.pass===2||job.pass===3){
+                saveButton.disabled=false;
+                message('');
+                if(job.pass===2&&exporting){
+                    downloadImage();
+                    exporting=false;
+                    lastFrame=0;
+                }
+            }
+        }
+    }catch(err){
+        console.error(err);
+        exporting=false;
+        playing=false;
+        updateMotion();
+        message('Could not render this view. Try resetting.');
+    }finally{working=false}
+}
+function syncFace(face){
+    const amount=Math.round(face.smile*100);
+    const linked=face.mouth<0;
+    const open=Math.round(opening(face)*100);
+    const lift=Math.round(face.brows*100);
+    if(!automatic||smileSlider.valueAsNumber!==amount){
+        smileSlider.value=amount;
+        const description=amount===0?', neutral':amount===100?', full smile':
+            amount===200?', full laugh':amount>100?', laughing':'';
+        smileSlider.setAttribute('aria-valuetext',amount+'%'+description);
+        $('#smileValue').textContent=amount+'%';
+    }
+    if(!automatic||mouthSlider.valueAsNumber!==open||autoMouth.getAttribute('aria-pressed')!==String(linked)){
+        mouthSlider.value=open;
+        mouthSlider.setAttribute('aria-valuetext',open+'%'+(linked?', following smile':open===0?', closed':open===100?', open':''));
+        $('#mouthValue').textContent=open+'%';
+        autoMouth.setAttribute('aria-pressed',String(linked));
+    }
+    if(!automatic||browSlider.valueAsNumber!==lift){
+        browSlider.value=lift;
+        browSlider.setAttribute('aria-valuetext',lift===0?'Neutral':Math.abs(lift)+(lift<0?'% lowered':'% raised'));
+        $('#browValue').textContent=(lift>0?'+':'')+lift+'%';
+    }
+}
+function redraw(moving=false){
+    clearTimeout(delay);
+    exporting=false;
+    lastFrame=0;
+    revision++;
+    saveButton.disabled=true;
+    message('');
+    view.yaw=wrap(view.yaw);
+    view.pitch=clamp(view.pitch,-.50,.50);
+    view.zoom=clamp(view.zoom,minZoom,maxZoom);
+    // Keep the bust in reach while allowing close-ups of the crown and dress.
+    const extent=82+80/view.zoom;
+    view.panX=clamp(view.panX,-extent,extent);
+    view.panY=clamp(view.panY,300/view.zoom-459,150+86/view.zoom);
+    centerButton.disabled=!(view.panX||view.panY);
+    $('#lookAt').setAttribute('aria-pressed',String(!view.manual));
+    dot.toggleAttribute('data-auto',!view.manual);
+    dot.style.left='calc('+(50+50*view.aimX)+'% - '+5*view.aimX+'px)';
+    dot.style.top='calc('+(50+50*view.aimY)+'% - '+5*view.aimY+'px)';
+    const aimText=view.manual?Math.round(29*view.aimX)+'° / '+Math.round(-16*view.aimY)+'°':'Camera';
+    pad.setAttribute('aria-label','Gaze '+aimText+'. Drag or use arrow keys. Home looks straight ahead.');
+    syncFace(view);
+    const percent=Math.round(view.zoom*100);
+    zoomSlider.value=String(percent);
+    zoomSlider.setAttribute('aria-valuetext',percent+'%');
+    $('#zoomValue').textContent=percent+'%';
+    zoomOut.disabled=percent<=Number(zoomSlider.min);
+    zoomIn.disabled=percent>=Number(zoomSlider.max);
+    angleMenu.value=Object.keys(cameras).find(key=>{
+        const [yaw,pitch]=cameras[key];
+        return Math.abs(wrap(yaw-view.yaw))<.0001&&Math.abs(pitch-view.pitch)<.0001;
+    })??'custom';
+    const degrees=a=>Math.round(a*180/Math.PI)+'°';
+    $('#readout').textContent=degrees(-view.yaw)+'  /  '+degrees(view.pitch);
+    document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.mode===view.mode)));
+    queue(playing&&!moving?3:0);
+    if(!moving&&!playing&&!inertia.active)delay=setTimeout(()=>queue(1),100);
+}
+// Only continuous user rotation supplies impulses. A jump to a named
+// camera or a reset must not throw the hair across the shoulders.
+function rotate(yaw,pitch,dragging=false){
+    pitch=clamp(pitch,-.5,.5);
+    if(playing||!reducedMotion.matches){
+        view.swing=inertia.sample(performance.now(),wrap(yaw-view.yaw),pitch-view.pitch);
+        if(inertia.active&&!animationFrame)animationFrame=requestAnimationFrame(animate);
+    }
+    view.yaw=yaw;
+    view.pitch=pitch;
+    redraw(dragging);
+}
+function setMove(active){
+    stage.toggleAttribute('data-move',active);
+    moveButton.setAttribute('aria-pressed',String(active));
+    moveButton.title=active?'Drag or use arrows to move. Click again to rotate.':'Move with drag or arrow keys. Shift-drag also works in rotate mode.';
+    $('.drag').textContent=active?'Drag to move':'Drag to rotate';
+}
+function pan(x,y,dragging=false){
+    view.panX=x;
+    view.panY=y;
+    redraw(dragging);
+}
+function nudge(dx,dy,large=false){
+    const step=(large?24:8)/view.zoom;
+    pan(view.panX+dx*step,view.panY+dy*step);
+}
+moveButton.onclick=()=>setMove(!stage.hasAttribute('data-move'));
+centerButton.onclick=()=>pan(0,0);
+for(const button of document.querySelectorAll('[data-nudge]')){
+    const [x,y]=button.dataset.nudge.split(',').map(Number);
+    button.onclick=event=>nudge(x,y,event.shiftKey);
+}
+function reset(){
+    setMove(false);
+    inertia.reset();
+    Object.assign(view,home);
+    returnGaze=null;
+    startExpressions();
+    redraw();
+}
+function aim(x,y,manual=true){
+    const length=Math.max(1,Math.hypot(x,y));
+    Object.assign(view,{aimX:x/length,aimY:y/length,manual});
+    redraw();
+}
+function pointGaze(e){
+    const b=pad.getBoundingClientRect();
+    aim((e.clientX-b.left-b.width/2)/(b.width/2-5),(e.clientY-b.top-b.height/2)/(b.height/2-5));
+}
+pad.onpointerdown=e=>{
+    if(!e.isPrimary||e.button!==0)return;
+    pad.setPointerCapture(e.pointerId);
+    pointGaze(e);
+};
+pad.onpointermove=e=>{if(pad.hasPointerCapture(e.pointerId))pointGaze(e)};
+pad.ondblclick=()=>aim(0,0);
+$('#lookAt').onclick=()=>aim(0,0,!view.manual);
+pad.onkeydown=e=>{
+    const step=e.shiftKey ? .3 : .1;
+    const keys={ArrowUp:[0,-step],ArrowDown:[0,step],ArrowLeft:[-step,0],ArrowRight:[step,0]};
+    if(e.key==='Home')aim(0,0);
+    else if(Object.hasOwn(keys,e.key)){
+        const [dx,dy]=keys[e.key];
+        aim(view.aimX+dx,view.aimY+dy);
+    }else return;
+    e.preventDefault();
+    e.stopPropagation();
+};
+stage.addEventListener('pointerdown',e=>{
+    if(e.button!==0||pointer)return;
+    stage.setPointerCapture(e.pointerId);
+    pointer={id:e.pointerId,x:e.clientX,y:e.clientY,yaw:view.yaw,pitch:view.pitch,
+             pan:e.shiftKey||stage.hasAttribute('data-move'),panX:view.panX,panY:view.panY};
+    canvas.focus({preventScroll:true});
+});
+stage.addEventListener('pointermove',e=>{
+    if(e.pointerId!==pointer?.id)return;
+    if(!pointer.moved&&Math.hypot(e.clientX-pointer.x,e.clientY-pointer.y)<2)return;
+    pointer.moved=true;
+    if(pointer.pan){
+        const unit=600/(canvas.getBoundingClientRect().height*view.zoom);
+        pan(pointer.panX+(e.clientX-pointer.x)*unit,pointer.panY+(e.clientY-pointer.y)*unit,true);
+        return;
+    }
+    const scale=3.35/Math.max(215,canvas.clientWidth);
+    rotate(pointer.yaw-(e.clientX-pointer.x)*scale,
+           pointer.pitch-(e.clientY-pointer.y)*scale*.66,true);
+});
+function release(e){
+    if(e.pointerId!==pointer?.id)return;
+    const moved=pointer.moved;
+    pointer=null;
+    if(stage.hasPointerCapture(e.pointerId))stage.releasePointerCapture(e.pointerId);
+    if(!moved)return;
+    clearTimeout(delay);
+    if(!playing&&!inertia.active)delay=setTimeout(()=>queue(1),55);
+}
+for(const event of ['pointerup','pointercancel','lostpointercapture'])stage.addEventListener(event,release);
+stage.addEventListener('dblclick',reset);
+stage.addEventListener('wheel',e=>{
+    e.preventDefault();
+    const z=clamp(view.zoom*Math.exp(-e.deltaY*(e.deltaMode ? .04 : .0019)),minZoom,maxZoom);
+    if(view.zoom!==z){view.zoom=z;redraw()}
+},{passive:false});
+document.addEventListener('keydown',e=>{
+    if(e.altKey||e.ctrlKey||e.metaKey||e.target.tagName==='SELECT')return;
+    if(e.target.type==='range'&&/^(Arrow|Home|End|Page)/.test(e.key))return;
+    if(e.key==='e'||e.key==='E'){if(!e.repeat)setEyeSize(view.eyeSize>0?0:lastEyeSize);return}
+    if(e.key==='c'||e.key==='C'){pan(0,0);return}
+    if(e.key==='Escape'){setMove(false);return}
+    if(stage.hasAttribute('data-move')&&e.key.startsWith('Arrow')){
+        e.preventDefault();
+        nudge(Number(e.key==='ArrowRight')-Number(e.key==='ArrowLeft'),
+              Number(e.key==='ArrowDown')-Number(e.key==='ArrowUp'),e.shiftKey);
+        return;
+    }
+    const step=(e.shiftKey?15:5)*Math.PI/180;
+    let yaw=view.yaw,pitch=view.pitch;
+    switch(e.key){
+        case 'ArrowLeft':yaw+=step;break;
+        case 'ArrowRight':yaw-=step;break;
+        case 'ArrowUp':pitch+=step;break;
+        case 'ArrowDown':pitch-=step;break;
+        case '+':case '=':view.zoom+=.1;break;
+        case '-':view.zoom-=.1;break;
+        case 'Home':case '0':case 'r':case 'R':reset();return;
+        default:return;
+    }
+    e.preventDefault();
+    if(yaw!==view.yaw||pitch!==view.pitch)rotate(yaw,pitch);
+    else redraw();
+});
+angleMenu.onchange=()=>{
+    inertia.reset();
+    view.swing=home.swing;
+    [view.yaw,view.pitch]=cameras[angleMenu.value];
+    canvas.focus({preventScroll:true});
+    redraw();
+};
+$('#reset').onclick=reset;
+zoomOut.onclick=()=>{view.zoom=Math.round(view.zoom*100-10)/100;redraw()};
+zoomIn.onclick=()=>{view.zoom=Math.round(view.zoom*100+10)/100;redraw()};
+faceButton.onclick=()=>{
+    if(automatic)stopExpressions();
+    else startExpressions();
+    redraw();
+};
+function takeControl(){
+    if(automatic){stopExpressions();redraw()}
+}
+for(const slider of [smileSlider,mouthSlider,browSlider]){
+    slider.onpointerdown=takeControl;
+    slider.onkeydown=e=>{if(/^(Arrow|Home|End|Page)/.test(e.key))takeControl()};
+    slider.oninput=()=>{
+        const value=slider.valueAsNumber/100;
+        stopExpressions();
+        if(slider===mouthSlider)manualMouth=true;
+        if(slider===smileSlider&&!manualMouth)view.mouth=-1;
+        view[slider.id]=value;
+        redraw();
+    };
+}
+smileSlider.ondblclick=()=>{smileSlider.value=100;smileSlider.oninput()};
+autoMouth.onclick=()=>{
+    stopExpressions();
+    view.mouth=view.mouth<0?opening(view):-1;
+    manualMouth=view.mouth>=0;
+    redraw();
+};
+browSlider.ondblclick=()=>{stopExpressions();view.brows=0;redraw()};
+zoomSlider.oninput=()=>{view.zoom=Number(zoomSlider.value)/100;redraw()};
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{
+    if(+b.dataset.mode!==view.mode){view.mode=+b.dataset.mode;redraw()}
+});
+// Advance only when the previous render is complete. Clamping the step
+// keeps a blink visible on slower devices and avoids jumps on tab return.
+function animate(now){
+    animationFrame=0;
+    if(!playing&&!inertia.active)return;
+    animationFrame=requestAnimationFrame(animate);
+    if(working||exporting||document.hidden)return;
+    if(lastFrame&&now-lastFrame<1000/30-1)return;
+    if(pointer&&!inertia.active)return;
+    // Keep the idle clock still during a drag. Secondary motion can
+    // settle while the pointer is held or the expression is paused.
+    if(playing&&!pointer&&lastFrame){
+        view.time+=Math.min(.095,(now-lastFrame)/1000);
+        sampleFace();
+    }
+    lastFrame=now;
+    if(inertia.active)view.swing=inertia.sample(performance.now());
+    if(playing&&!pointer)queue(3);
+    else if(inertia.active||pointer)queue(0);
+    else queue(1);
+}
+function updateMotion(){
+    cancelAnimationFrame(animationFrame);
+    animationFrame=0;
+    motionButton.toggleAttribute('data-paused',!playing);
+    motionButton.textContent=playing?'Pause':'Play';
+    motionButton.setAttribute('aria-label',motionButton.textContent);
+    motionButton.title=playing?'Pause motion for a detailed still':'Resume motion';
+    if(playing)animationFrame=requestAnimationFrame(animate);
+}
+// Reuse the pose on screen, even if the next live frame is in flight.
+// Keep the current image visible until the detailed render is ready.
+function refinePose(save){
+    clearTimeout(delay);
+    revision++;
+    exporting=save;
+    saveButton.disabled=true;
+    view.time=shown.time;
+    view.swing=shown.swing;
+    sampleFace();
+    inertia.last=null;
+    if(!playing)inertia.reset();
+    message(save?'Rendering PNG…':'');
+    queue(2);
+}
+motionButton.onclick=()=>{
+    playing=!playing;
+    updateMotion();
+    if(playing)redraw();
+    else refinePose(false);
+};
+document.addEventListener('visibilitychange',()=>{lastFrame=0;inertia.last=null});
+saveButton.onclick=()=>{
+    if(!playing){downloadImage();return}
+    refinePose(true);
+};
+function downloadImage(){
+    const name=view.mode===3?'Sienna-sculpt.png':view.mode===1?'Sienna-clay.png':'Sienna.png';
+    canvas.toBlob(blob=>{
+        const link=document.createElement('a');
+        link.href=URL.createObjectURL(blob);link.download=view.eyeSize>0?name.replace('.png','-eyes-'+Math.round(view.eyeSize*100)+'.png'):name;
+        link.click();setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+    });
+}
+startExpressions();
+updateMotion();
+redraw();
+</script>
+</body>
+</html>
