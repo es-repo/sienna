@@ -389,6 +389,34 @@ for(const [angle,side] of [[profile,1],[opposite,-1]]){
 }
 console.log('Neck-to-shoulder contour OK');
 
+// In profile a separate, spherical deltoid left a nearly horizontal
+// shelf above the joint. Read the vertical normal on both shoulders.
+for(const time of [0,1.92]){
+    for(const yaw of [profile,opposite]){
+        const pose={mode:2,yaw,pitch:0,zoom:1,time};
+        for(let y=444;y<=470;y+=2){
+            const row=renderSegment(instance.exports,400,600,400*y+200,1,pose,false);
+            assert(row[1]>6,'Shoulder shelf in profile at '+y);
+        }
+    }
+    // From behind, check the space between the dress and each arm
+    // and measure the taper without relying on skin highlights.
+    const pose={mode:3,yaw:Math.PI,pitch:0,zoom:1,panY:-120,time};
+    for(const y of [680,700]){
+        const row=renderSegment(instance.exports,600,600,600*(y-120),600,pose,false);
+        const surface=x=>row[x*4]-row[x*4+2]<9;
+        for(const side of [-1,1]){
+            let outer=299;
+            while(outer>0&&!surface(300+side*outer))outer--;
+            let inner=outer;
+            while(inner>0&&surface(300+side*inner))inner--;
+            assert(outer-inner>70&&outer-inner<90,'Upper arm blends into dress at '+y);
+            assert(surface(300+side*130),'Missing rib cage at '+y);
+        }
+    }
+}
+console.log('Shoulder slope and upper arm separation OK');
+
 const scan=(y,opts,live=false)=>renderSegment(instance.exports,400,600,400*y,400,
     {mode:0,yaw:front,pitch:0,zoom:1,smile:1,...opts},live);
 // Reframing moves the entire subject, preserving the environment.

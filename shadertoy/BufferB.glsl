@@ -913,21 +913,30 @@ float torso(vec3 p,vec3 h,out float cloth){
     n=softMax(n,207.-y,38.);
     if(y<345.)return n;
     float ax=sqrt(u*u+52.);
-    float top=411.+.385*x+.00037*x*x-13.2*bell((x-161.)/51.)-.013*u;
-    float collar=501.-.183*ax-.014*u+5.31*sin(.046*ax-.38);
-    float line=6.5*G((y-collar)/10.5,(ax-82.)/92.)-10.1*G(u/17.,(y-495.)/19.)-6.5*G((y-collar+16.)/15.,(ax-73.)/56.);
-    line+=3.14*G((y-collar-21.)/37.,(ax-65.)/69.);
-    // Clavicle and sternal notch belong to the chest only.
+    float top=406.+.409*x+.00029*x*x-8.2*bell((x-155.)/51.)-.013*u;
+    float collar=500.-.186*ax-.014*u+5.2*sin(.046*ax-.38);
+    float line=5.6*G((y-collar)/10.8,(ax-81.)/85.)-9.*G(u/17.,(y-495.)/19.)-5.2*G((y-collar+17.)/16.,(ax-73.)/54.);
+    line+=2.7*G((y-collar-21.)/37.,(ax-65.)/69.);
     float chest=S(0.,56.,p.z);
-    float scapula=7.6*G((ax-97.+.18*(y-521.))/46.,(y-534.)/77.)-3.3*bell(u/16.);
-    float z=p.z+17.-line*chest+.009*u+scapula*S(-42.,-92.,p.z);
-    // Taper the rib cage below the armpit. Its depth varies across
-    // the chest so the collarbones meet a rounded anterior wall.
-    float width=172.-20.*S(519.,652.,y);
+    // The sloping spine and medial edge of each scapula sit under
+    // the trapezius. Fade their relief before reaching the chest.
+    float scapula=0.;
+    if(p.z< -23.){
+        float blade=ax-91.+.22*(y-523.);
+        float spine=y-504.+.36*(ax-96.);
+        scapula=11.2*G(blade/45.,(y-544.)/78.);
+        scapula+=4.2*G((ax-103.)/50.,spine/16.);
+        scapula-=2.8*G((blade+39.)/13.,(y-535.)/55.);
+        scapula+=5.1*G((ax-33.)/25.,(y-488.)/85.)-5.1*bell(u/15.);
+        scapula-=10.*S(569.,747.,y);
+        scapula*=S(-23.,-72.,p.z);
+    }
+    float z=p.z+17.-line*chest+.009*u+scapula;
+    float width=171.-33.*S(530.,711.,y);
     float section=length(vec2(u/width,z/103.))-1.;
     float cap=length(vec2(min(0.,y-top-118.)/118.,z/100.))-1.;
     float ribs=softMax(106.*section,105.*cap,38.);
-    float body=softMin(n,ribs,mix(48.+5.*S(0.,-65.,p.z),12.,S(472.,561.,y)));
+    float body=softMin(n,ribs,mix(54.+14.*S(0.,-65.,p.z),12.,S(472.,561.,y)));
     if(y>426.){
         // The anterior wall below the clavicle stays relatively flat.
         // Fullness builds lower down, with a shorter underside. Fabric
@@ -937,34 +946,58 @@ float torso(vec3 p,vec3 h,out float cloth){
         float center=sqrt(u*u+sq(25.+38.*support));
         float height=y-653.-.012*u;
         float rise=S(517.,661.,y);
-        float forward=27.+39.*rise-.038*x;
+        float forward=27.+35.8*rise-.031*x;
         float depth=87.+4.*rise;
-        float tall=mix(141.,92.,S(-12.,53.,height));
-        float bust=ell(vec3(center-91.,height,p.z-forward),vec3(87.,tall,depth));
-        body=softMin(body,bust,47.);
+        float tall=mix(141.,95.,S(-12.,53.,height));
+        float bust=ell(vec3(center-85.5,height,p.z-forward),vec3(82.,tall,depth));
+        body=softMin(body,bust,43.);
         cloth=S(.61,-.36,g);
         body-=S(2.6,-2.3,g)*(.96+.16*bell((g+2.3)/1.48));
     }
-    // The deltoid wraps the arm, tapering into its outer face.
-    // The upper arm itself starts inside that cap, below the clavicle.
-    float armY=min(y,752.);
-    float axis=192.+.089*(armY-523.);
-    float taper=S(554.,699.,armY);
+    // One upper arm along the humeral axis. The deltoid reaches
+    // farther down on the outside. Offset the two muscle bellies
+    // vertically so the upper arm tapers differently in profile.
+    if(ax<66.||y<392.)return body;
     float height=y+.014*u;
-    float dz=p.z+11.-.053*(armY-512.);
-    float arm=ell(vec3(x-axis,min(0.,height-572.),dz),
-                  vec3(48.-5.*taper,66.,56.-6.*taper));
-    float capAxis=182.+.179*(height-546.);
-    float deltoid=ell(vec3(x-capAxis,height-546.,dz+3.),vec3(55.,76.,64.));
-    float limb=softMin(deltoid,arm,24.);
+    float along=clamp(height,438.,782.)-520.;
+    float axis=184.+.08*along+5.6*S(547.,688.,height)-2.8*S(655.,778.,height);
+    float dx=abs(u)-axis;
+    float dz=p.z+18.-.032*along+10.5*S(582.,761.,height)-.015*u;
+    float outer=S(-32.,47.,dx);
+    float capSize=bell((height-489.-52.*outer)/86.);
+    float triceps=S(17.,-21.,dz);
+    float muscleY=height-669.+31.*triceps;
+    float breadth=36.+15.6*capSize+4.95*bell(muscleY/61.);
+    float depth=42.6+15.8*capSize+(9.2+4.6*triceps)*bell(muscleY/64.);
+    float limb=ell(vec3(dx,softMin(0.,height-550.,32.),dz),vec3(breadth,80.,depth));
+    float rear=S(15.,-55.,p.z);
+    float join=mix(22.,3.,S(523.,577.+14.*rear,height));
     cloth*=S(-.8,.8,limb-body-2.);
-    float join=mix(55.,4.,S(482.,578.,height));
     float shoulder=softMin(body,limb,join);
-    // Sloping interval between the anterior deltoid and pectoral,
-    // and the softer posterior fold along the shoulder blade.
-    float groove=G((x-137.-.33*(height-485.))/12.,(height-514.)/38.);
-    float rearFold=G((x-135.-.24*(height-483.))/15.,(height-532.)/43.);
-    return shoulder+2.65*groove*S(2.,42.,p.z)+2.25*rearFold*S(-20.,-62.,p.z);
+
+    // Continue the clavicle and the spine of the scapula across the
+    // acromion. Only separate the arm below the two axillary folds.
+    float bridge=S(74.,145.,ax)*S(585.+16.*rear,492.,height);
+    if(bridge>0.){
+        float inner=softMax(0.,(217.-ax)/136.,.56);
+        float radius=75.+36.*inner;
+        float roof=467.+.30*(ax-177.)-1.5*bell((ax-174.)/25.);
+        float v=height-roof-radius;
+        float center=mix(dz,z,inner);
+        float span=depth+(28.+12.*rear)*inner;
+        float mantle=ell(vec3(softMax(0.,dx,71.),softMin(0.,v,35.),center),vec3(breadth,radius,span));
+        shoulder=mix(shoulder,mantle,bridge);
+    }
+    // The anterior fold angles down from the end of the clavicle.
+    // The posterior fold is lower, softer and slopes the other way.
+    float groove=G((ax-152.+.43*(height-491.))/12.4,(height-502.)/27.);
+    float fold=G((ax-128.-.43*(height-505.))/18.,(height-539.)/43.);
+    shoulder+=2.3*groove*S(1.,36.,p.z)+2.45*fold*rear;
+    // A shallow oblique hollow at the deltoid insertion. Preserve a
+    // soft outer contour through the lateral head of the triceps.
+    float belly=G((dz-22.+.37*(height-586.))/16.,(height-573.)/57.);
+    float hollow=G((dz+17.-.39*(height-580.))/14.,(height-570.)/47.);
+    return shoulder+outer*(1.48*belly+1.87*hollow);
 }
 
 // Auricular coordinates. The horizontal axis runs back along the side
