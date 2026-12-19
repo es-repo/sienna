@@ -886,9 +886,9 @@ float torso(vec3 p,vec3 h,out float cloth){
     n=softMax(n,207.-y,38.);
     if(y<345.)return n;
     float ax=sqrt(u*u+52.);
-    float top=406.+.409*x+.00029*x*x-8.2*bell((x-155.)/51.)-.013*u;
-    float collar=500.-.186*ax-.014*u+5.2*sin(.046*ax-.38);
-    float line=5.6*G((y-collar)/10.8,(ax-81.)/85.)-9.*G(u/17.,(y-495.)/19.)-5.2*G((y-collar+17.)/16.,(ax-73.)/54.);
+    float top=410.+.32*x+.00039*x*x-7.*bell((x-155.)/51.)-.013*u;
+    float collar=500.-.196*ax-.014*u+4.6*sin(.046*ax-.38)-4.8*bell((ax-158.)/31.);
+    float line=4.9*G((y-collar)/12.5,(ax-81.)/85.)-9.*G(u/17.,(y-495.)/19.)-5.2*G((y-collar+17.)/16.,(ax-73.)/54.);
     line+=2.7*G((y-collar-21.)/37.,(ax-65.)/69.);
     float chest=S(0.,56.,p.z);
     // The sloping spine and medial edge of each scapula sit under
@@ -896,20 +896,20 @@ float torso(vec3 p,vec3 h,out float cloth){
     float scapula=0.;
     if(p.z< -23.){
         float blade=ax-91.+.22*(y-523.);
-        float spine=y-504.+.36*(ax-96.);
-        scapula=11.2*G(blade/45.,(y-544.)/78.);
-        scapula+=4.2*G((ax-103.)/50.,spine/16.);
+        float spine=y-505.+.49*(ax-96.);
+        scapula=13.4*G(blade/50.,(y-540.)/76.);
+        scapula+=3.65*G((ax-113.)/57.,spine/15.);
         scapula-=2.8*G((blade+39.)/13.,(y-535.)/55.);
-        scapula+=5.1*G((ax-33.)/25.,(y-488.)/85.)-5.1*bell(u/15.);
-        scapula-=10.*S(569.,747.,y);
+        scapula+=5.1*G((ax-36.)/26.,(y-519.)/117.)-3.1*bell(u/17.);
+        scapula-=7.*S(584.,743.,y);
         scapula*=S(-23.,-72.,p.z);
     }
     float z=p.z+17.-line*chest+.009*u+scapula;
-    float width=171.-33.*S(530.,711.,y);
+    float width=165.5-32.*S(517.,717.,y);
     float section=length(vec2(u/width,z/103.))-1.;
     float cap=length(vec2(min(0.,y-top-118.)/118.,z/100.))-1.;
     float ribs=softMax(106.*section,105.*cap,38.);
-    float body=softMin(n,ribs,mix(54.+14.*S(0.,-65.,p.z),12.,S(472.,561.,y)));
+    float body=softMin(n,ribs,mix(53.+10.*S(0.,-65.,p.z),12.,S(472.,561.,y)));
     if(y>426.){
         // The anterior wall below the clavicle stays relatively flat.
         // Fullness builds lower down, with a shorter underside. Fabric
@@ -922,55 +922,94 @@ float torso(vec3 p,vec3 h,out float cloth){
         float forward=27.+35.8*rise-.031*x;
         float depth=87.+4.*rise;
         float tall=mix(141.,95.,S(-12.,53.,height));
-        float bust=ell(vec3(center-85.5,height,p.z-forward),vec3(82.,tall,depth));
-        body=softMin(body,bust,43.);
-        cloth=S(.61,-.36,g);
-        body-=S(2.6,-2.3,g)*(.96+.16*bell((g+2.3)/1.48));
+        float bust=ell(vec3(center-84.,height,p.z-forward),vec3(77.,tall,depth));
+        body=softMin(body,bust,41.);
+        // Turn the fabric over the neckline, with a rounded top cord
+        // and a shallow channel where the binding meets the bodice.
+        cloth=S(1.35,.33,g);
+        if(g< -14.)body-=1.18;
+        else if(g<1.8){
+            float cord=2.28*bell((g+2.6)/2.55);
+            float seam=.39*bell((g+8.6)/1.32);
+            float trim=cord+.82*S(-9.,-6.,g)-seam;
+            body-=S(1.8,-2.6,g)*(1.18+trim*S(179.,128.,ax));
+        }
     }
-    // One upper arm along the humeral axis. The deltoid reaches
-    // farther down on the outside. Offset the two muscle bellies
-    // vertically so the upper arm tapers differently in profile.
+    // Let the arms hang just behind the clavicles. The humerus angles
+    // slightly away from the ribs before returning towards the elbow.
     if(ax<66.||y<392.)return body;
     float height=y+.014*u;
-    float along=clamp(height,438.,782.)-520.;
-    float axis=184.+.08*along+5.6*S(547.,688.,height)-2.8*S(655.,778.,height);
+    float fall=S(477.,706.,height);
+    float axis=187.8+8.4*S(497.,622.,height)-5.1*S(594.,796.,height);
     float dx=abs(u)-axis;
-    float dz=p.z+18.-.032*along+10.5*S(582.,761.,height)-.015*u;
-    float outer=S(-32.,47.,dx);
-    float capSize=bell((height-489.-52.*outer)/86.);
-    float triceps=S(17.,-21.,dz);
-    float muscleY=height-669.+31.*triceps;
-    float breadth=36.+15.6*capSize+4.95*bell(muscleY/61.);
-    float depth=42.6+15.8*capSize+(9.2+4.6*triceps)*bell(muscleY/64.);
-    float limb=ell(vec3(dx,softMin(0.,height-550.,32.),dz),vec3(breadth,80.,depth));
+    float dz=p.z+12.6+19.2*fall-.017*u;
+    float lateral=S(-33.,44.,dx);
+    float posterior=S(20.,-31.,dz);
+    // Stagger the deltoid insertion, triceps and biceps round the bone.
+    float deltoid=bell((height-489.-25.*lateral-6.*posterior)/83.);
+    float belly=bell((height-637.+26.*posterior)/77.);
+    float elbow=S(629.,760.,height);
+    float breadth=36.25+16.1*deltoid+(2.45+1.8*posterior)*belly-2.5*S(677.,782.,height);
+    float depth=39.4+16.6*deltoid+10.3*belly-4.35*elbow;
+    float limb=ell(vec3(dx,softMin(0.,height-544.,35.),dz),vec3(breadth,80.,depth));
+
+    // Carry the long head of the triceps down the inside of the
+    // posterior arm. The lateral head fans outward under the deltoid.
+    if(posterior>0.){
+        float longHead=G((dx+12.-.13*(height-625.))/23.,(height-634.)/77.);
+        float sideHead=G((dx-21.+.19*(height-612.))/22.,(height-610.)/64.);
+        float interval=G((dx-3.+.155*(height-612.))/12.,(height-606.)/64.);
+        limb-=posterior*(4.9*longHead+4.1*sideHead-1.25*interval);
+    }
+    if(dz>14.){
+        float biceps=G((dx+1.-.18*(height-626.))/23.,(height-630.)/66.);
+        limb-=2.65*biceps*S(14.,45.,dz);
+    }
     float rear=S(15.,-55.,p.z);
-    float join=mix(22.,3.,S(523.,577.+14.*rear,height));
+    float join=mix(23.,2.9,S(519.,568.+13.*rear,height));
     cloth*=S(-.8,.8,limb-body-2.);
     float shoulder=softMin(body,limb,join);
 
     // Continue the clavicle and the spine of the scapula across the
     // acromion. Only separate the arm below the two axillary folds.
-    float bridge=S(74.,145.,ax)*S(585.+16.*rear,492.,height);
+    float bridge=S(65.,151.,ax)*S(586.+10.*rear,503.,height);
     if(bridge>0.){
         float inner=softMax(0.,(217.-ax)/136.,.56);
-        float radius=75.+36.*inner;
-        float roof=467.+.30*(ax-177.)-1.5*bell((ax-174.)/25.);
+        // A shallow clavicular plane ends at the acromion. Keep its
+        // reach independent of the deltoid's changing muscle radius.
+        float radius=67.+30.*inner;
+        float acromion=G((ax-185.)/25.,(p.z+23.)/29.);
+        float roof=449.3+.22*(ax-118.)-3.1*acromion+1.8*S(179.,216.,ax);
         float v=height-roof-radius;
-        float center=mix(dz,z,inner);
-        float span=depth+(28.+12.*rear)*inner;
-        float mantle=ell(vec3(softMax(0.,dx,71.),softMin(0.,v,35.),center),vec3(breadth,radius,span));
+        // The crown of the joint sits behind the head of the humerus.
+        float crown=S(529.,453.,height);
+        float center=mix(dz,z,inner)+7.8*crown;
+        float span=depth+(33.+12.*rear)*inner+1.6*crown;
+        float reach=mix(47.,breadth,S(468.,532.,height));
+        float mantle=ell(vec3(softMax(0.,dx,45.),softMin(0.,v,35.),center),vec3(reach,radius,span));
         shoulder=mix(shoulder,mantle,bridge);
     }
-    // The anterior fold angles down from the end of the clavicle.
-    // The posterior fold is lower, softer and slopes the other way.
-    float groove=G((ax-152.+.43*(height-491.))/12.4,(height-502.)/27.);
-    float fold=G((ax-128.-.43*(height-505.))/18.,(height-539.)/43.);
-    shoulder+=2.3*groove*S(1.,36.,p.z)+2.45*fold*rear;
-    // A shallow oblique hollow at the deltoid insertion. Preserve a
-    // soft outer contour through the lateral head of the triceps.
-    float belly=G((dz-22.+.37*(height-586.))/16.,(height-573.)/57.);
-    float hollow=G((dz+17.-.39*(height-580.))/14.,(height-570.)/47.);
-    return shoulder+outer*(1.48*belly+1.87*hollow);
+    // The deltopectoral groove and the posterior axillary fold
+    // meet the upper arm at different heights and angles.
+    if(p.z>0.){
+        float path=ax-159.+.35*(height-488.);
+        float groove=G(path/15.,(height-512.)/36.);
+        float anterior=G((path-28.)/21.,(height-505.)/35.);
+        shoulder+=(2.5*groove-1.9*anterior)*S(0.,36.,p.z);
+    }
+    if(rear>0.){
+        float fold=G((ax-119.-.49*(height-503.))/18.,(height-538.)/46.);
+        float border=G((height-534.-.92*dx)/17.,(dx+4.)/37.);
+        float teres=G((ax-118.+.32*(height-549.))/21.,(height-531.)/40.);
+        float ridge=G((ax-157.)/41.,(height-488.+.44*(ax-142.))/14.);
+        shoulder+=rear*(3.65*fold+1.42*border-3.55*teres-1.5*ridge);
+    }
+    // The anterior and posterior margins of the deltoid converge
+    // toward the outside of the arm, above the biceps and triceps.
+    float frontEdge=G((dz-22.+.37*(height-575.))/16.,(height-575.)/59.);
+    float backEdge=G((dz+19.-.55*(height-581.))/16.,(height-577.)/54.);
+    float furrow=G((dz-7.+.09*(height-649.))/12.,(height-672.)/62.);
+    return shoulder+lateral*(2.59*frontEdge+2.64*backEdge+2.23*furrow);
 }
 
 // Auricular coordinates. The horizontal axis runs back along the side
@@ -2086,7 +2125,7 @@ vec3 skinTone(vec3 p, vec2 uv,float id){
         pigment*=1.-vec3(.71,.83,.85)*bodyMoles(p);
         float chin=G((p.x-pivot.x)/76.,(y-367.+.004*sq(p.x-pivot.x))/39.);
         pigment*=1.-vec3(.73,.798,.79)*chin*S(-8.,42.,p.z);
-        pigment*=1.-.23*bell((neckline(p)-1.5)/2.)*S(165.,131.,abs(p.x-pivot.x));
+        pigment*=1.-.31*bell((neckline(p)-1.9)/2.6)*S(165.,131.,abs(p.x-pivot.x));
     }
     // Broad, low-contrast capillary colour, separate from the pore relief.
     float flush=.62*grain(uv*.031)+.38*grain(uv*.079+14.2);
@@ -2303,16 +2342,23 @@ vec3 fabric(vec3 p,vec3 n){
     float x=p.x-pivot.x;
     float arc=152.*atan(x/175.,(p.z+8.)/135.);
     vec2 uv=vec2(arc,p.y+.00039*arc*arc);
-    float edge=bell((v+1.5)/1.23);
     float weave=noise(uv*vec2(1.53,2.6));
     float light=sat(dot(n,normalize(vec3(.3,-.6,.74))));
     float underArm=S(116.,165.,abs(x))*S(117.,33.,abs(p.z));
-    float tension=bell((v+4.7+.034*abs(x))/1.61);
+    float tension=bell((v+9.2)/1.52);
     float sheen=lobe(n,vec3(.28,-.49,.99),12.)+.69*lobe(n,vec3(-.84,-.19,.82),16.);
     vec3 base=vec3(.092,.084,.119)*(.54+.49*light+.147*weave-.22*tension);
-    base+=vec3(.071,.077,.117)*(sheen+.68*edge)+.051*pow(1.-sat(n.z),2.);
+    base+=vec3(.071,.077,.117)*sheen+.051*pow(1.-sat(n.z),2.);
+    // Cut the sequin field at the seam. A continuous satin binding
+    // catches the light along the roll and the lower folded edge.
+    if(v> -10.){
+        float roll=bell((v+1.75)/1.1)+.51*bell((v+6.65)/.82);
+        float satin=.49+.35*light+.35*sheen+.1*weave;
+        vec3 trim=vec3(.116,.113,.168)*satin+vec3(.21,.22,.27)*roll*(.36+.52*light+.59*sheen);
+        base=mix(base,trim,S(-9.,-7.,v))*(1.-.37*tension);
+    }
     vec3 sparkle=sequins(uv,n)+glints(uv,n);
-    return (base+sparkle*S(-2.1,-5.3,v))*(1.-.62*underArm);
+    return (base+sparkle*S(-9.,-11.5,v))*(1.-.62*underArm);
 }
 vec3 subject(vec3 p,vec3 n,float id){
     float bodyWeight=id<=2.?id-1.:0.;

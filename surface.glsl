@@ -81,7 +81,7 @@ vec3 skinTone(vec3 p, vec2 uv,float id){
         pigment*=1.-vec3(.71,.83,.85)*bodyMoles(p);
         float chin=G((p.x-pivot.x)/76.,(y-367.+.004*sq(p.x-pivot.x))/39.);
         pigment*=1.-vec3(.73,.798,.79)*chin*S(-8.,42.,p.z);
-        pigment*=1.-.23*bell((neckline(p)-1.5)/2.)*S(165.,131.,abs(p.x-pivot.x));
+        pigment*=1.-.31*bell((neckline(p)-1.9)/2.6)*S(165.,131.,abs(p.x-pivot.x));
     }
     // Broad, low-contrast capillary colour, separate from the pore relief.
     float flush=.62*grain(uv*.031)+.38*grain(uv*.079+14.2);
@@ -298,16 +298,23 @@ vec3 fabric(vec3 p,vec3 n){
     float x=p.x-pivot.x;
     float arc=152.*atan(x/175.,(p.z+8.)/135.);
     vec2 uv=vec2(arc,p.y+.00039*arc*arc);
-    float edge=bell((v+1.5)/1.23);
     float weave=noise(uv*vec2(1.53,2.6));
     float light=sat(dot(n,normalize(vec3(.3,-.6,.74))));
     float underArm=S(116.,165.,abs(x))*S(117.,33.,abs(p.z));
-    float tension=bell((v+4.7+.034*abs(x))/1.61);
+    float tension=bell((v+9.2)/1.52);
     float sheen=lobe(n,vec3(.28,-.49,.99),12.)+.69*lobe(n,vec3(-.84,-.19,.82),16.);
     vec3 base=vec3(.092,.084,.119)*(.54+.49*light+.147*weave-.22*tension);
-    base+=vec3(.071,.077,.117)*(sheen+.68*edge)+.051*pow(1.-sat(n.z),2.);
+    base+=vec3(.071,.077,.117)*sheen+.051*pow(1.-sat(n.z),2.);
+    // Cut the sequin field at the seam. A continuous satin binding
+    // catches the light along the roll and the lower folded edge.
+    if(v> -10.){
+        float roll=bell((v+1.75)/1.1)+.51*bell((v+6.65)/.82);
+        float satin=.49+.35*light+.35*sheen+.1*weave;
+        vec3 trim=vec3(.116,.113,.168)*satin+vec3(.21,.22,.27)*roll*(.36+.52*light+.59*sheen);
+        base=mix(base,trim,S(-9.,-7.,v))*(1.-.37*tension);
+    }
     vec3 sparkle=sequins(uv,n)+glints(uv,n);
-    return (base+sparkle*S(-2.1,-5.3,v))*(1.-.62*underArm);
+    return (base+sparkle*S(-9.,-11.5,v))*(1.-.62*underArm);
 }
 vec3 subject(vec3 p,vec3 n,float id){
     float bodyWeight=id<=2.?id-1.:0.;

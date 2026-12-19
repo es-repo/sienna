@@ -402,12 +402,49 @@ for(const time of [0,1.92]){
     // From behind, check the space between the dress and each arm
     // and measure the taper without relying on skin highlights.
     const pose={mode:3,yaw:Math.PI,pitch:0,zoom:1,panY:-120,time};
-    for(const y of [680,700]){
+    // The shoulder slopes gently out to the acromion, then turns
+    // more sharply down the outer deltoid. Check both silhouettes.
+    function topAt(x){
+        for(let y=432;y<=510;y++){
+            const p=renderSegment(instance.exports,600,600,600*(y-120)+300+x,1,pose,false);
+            if(p[0]-p[2]<9)return y;
+        }
+        assert.fail('No shoulder at '+x);
+    }
+    for(const side of [-1,1]){
+        const crest=topAt(side*180);
+        const slope=crest-topAt(side*134);
+        const drop=topAt(side*220)-crest;
+        assert(slope>=4&&slope<=12&&drop>2*slope&&drop<40,'Shoulder contour on side '+side);
+    }
+    // Sample clear of the hair. The raised binding must turn the
+    // surface normal at both edges, even with no fabric shader.
+    for(const yaw of [0,Math.PI]){
+        const normals=[];
+        for(let y=551;y<=577;y++){
+            const p=renderSegment(instance.exports,600,600,600*(y-120)+427,1,{...pose,mode:2,yaw},false);
+            normals.push(p[1]);
+        }
+        const top=normals.indexOf(Math.min(...normals));
+        const bottom=normals.indexOf(Math.max(...normals));
+        assert(bottom>top&&bottom-top<=9&&normals[bottom]-normals[top]>100,'Raised neckline at '+yaw);
+    }
+    const shoulderEdge=[0,0];
+    for(const y of [560,640,680,700]){
         const row=renderSegment(instance.exports,600,600,600*(y-120),600,pose,false);
         const surface=x=>row[x*4]-row[x*4+2]<9;
         for(const side of [-1,1]){
             let outer=299;
             while(outer>0&&!surface(300+side*outer))outer--;
+            const i=side===1?1:0;
+            if(y===560){
+                shoulderEdge[i]=outer;
+                continue;
+            }
+            // A widening axis used to cancel the narrowing muscle
+            // radii, leaving parallel sides even below the deltoid.
+            const taper=shoulderEdge[i]-outer;
+            assert(taper>=(y===640?4:8)&&taper<24,'Upper arm taper at '+y);
             let inner=outer;
             while(inner>0&&surface(300+side*inner))inner--;
             assert(outer-inner>70&&outer-inner<90,'Upper arm blends into dress at '+y);
