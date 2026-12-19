@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -43,6 +44,7 @@ def package(temp, compile_cmd):
     (ROOT / 'Sienna.glsl').write_text(shader)
     html = (ROOT / 'viewer.html').read_text()
     (ROOT / 'index.html').write_text(html.replace('/*GLSL*/', shader).replace('/*WASM*/', binary))
+    subprocess.run([sys.executable, ROOT / 'shadertoy' / 'build.py'], check=True)
 
 
 def preview(temp, compile_cmd, args):

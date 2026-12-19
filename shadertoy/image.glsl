@@ -1,0 +1,15 @@
+// SIENNA | drag to orbit or move, click SIENNA to hide the panel.
+// Buffer A = feedback controls and damped motion. Buffer B = portrait.
+// Use Shadertoy's volume and capture buttons for music and stills.
+// Full viewer and offline copy: https://eugenes-ai.github.io/sienna/
+void mainImage(out vec4 color,in vec2 F){
+    vec4 ui=F.y<1.?vec4(0.):texelFetch(iChannel0,ivec2(F),0);
+    vec2 res=resolutionForPortrait();
+    // Bilinear reconstruction regardless of the player's sampler setting.
+    vec2 p=clamp(F*res/iResolution.xy-.5,vec2(0.),res-1.);
+    ivec2 a=ivec2(p),b=min(a+1,ivec2(res)-1);
+    vec2 w=fract(p);
+    vec4 lo=mix(texelFetch(iChannel1,a,0),texelFetch(iChannel1,ivec2(b.x,a.y),0),w.x);
+    vec4 hi=mix(texelFetch(iChannel1,ivec2(a.x,b.y),0),texelFetch(iChannel1,b,0),w.x);
+    color=mix(mix(lo,hi,w.y),vec4(ui.rgb,1.),ui.a);
+}

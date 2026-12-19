@@ -1,6 +1,6 @@
 # Sienna
 
-[Open the interactive portrait](https://eugenes-ai.github.io/sienna/)
+[Open the interactive portrait](https://eugenes-ai.github.io/sienna/) · [View on Shadertoy](https://www.shadertoy.com/view/7fsfD7)
 
 Sienna is a procedural portrait drawn with ray marching and signed distance functions. The face, strands of hair, jewelry, dress, sky and water are generated in GLSL. Drag to orbit, scroll to zoom, or Shift-drag to reframe. For an offline copy, download [index.html](index.html) and open it directly in a browser.
 
@@ -16,6 +16,23 @@ Sienna is a procedural portrait drawn with ray marching and signed distance func
 - Switch between **Moonlight**, **City lights** and **Studio**, or inspect the geometry with **Clay** and **Sculpt**.
 - **Pause** refines the still. **Save PNG** exports the portrait without the controls.
 - **Music** plays a procedural 27-second loop inspired by “two faced” by purc. Select **File…** to use audio on your own device. The file stays in your browser.
+
+## Shadertoy
+
+[The published shader](https://www.shadertoy.com/view/7fsfD7) draws its own collapsible control panel. Click **SIENNA** to minimize it and **UI +** to bring it back. Use the panel’s **Pause** to hold a pose while adjusting the controls. The platform’s pause button stops the entire shader, including its interface.
+
+Drag the portrait in **Orbit** or **Move** mode. Click **View**, **Scene** and **Mode** to cycle settings. **Lens** restores eye contact. The viewer renders animation at up to 490 pixels high and stills at up to 1080 pixels high. The controls always use the full player resolution.
+
+Use Shadertoy’s speaker and capture buttons for audio and stills. The [full viewer](https://eugenes-ai.github.io/sienna/) supports local audio, direct PNG export, wheel zoom and keyboard shortcuts.
+
+| Pass | Source | iChannel0 | iChannel1 |
+| --- | --- | --- | --- |
+| Buffer A | [Rig and controls](shadertoy/BufferA.glsl) | Buffer A (previous frame) | — |
+| Buffer B | [Portrait](shadertoy/BufferB.glsl) | Buffer A | — |
+| Image | [Composite](shadertoy/ImagePass.glsl) | Buffer A | Buffer B |
+| Sound | [Stereo synthesis](SiennaSound.glsl) | — | — |
+
+Use the default floating-point buffer format. No external textures or recorded audio are required. The first 19 pixels of Buffer A store camera, expression and physics state. The remaining pixels hold the panel.
 
 ## Source
 
