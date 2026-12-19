@@ -62,7 +62,7 @@ vec4 panel(vec2 p){
     uv=p;
     aa=.57/scaleUI();
     bool compact=reg(5).w>.5;
-    vec2 size=compact?vec2(55.,25.):vec2(178.,380.);
+    vec2 size=compact?vec2(55.,25.):vec2(178.,352.);
     if(!inside(p,vec2(-1.),size+2.))return vec4(0.);
     float edge=rect(size*.5,size,compact?7.:11.);
     paint=mix(ink,vec3(.21,.27,.40),cover(-edge-1.));
@@ -104,15 +104,14 @@ vec4 panel(vec2 p){
         button(89.,275.,48.,"MOVE",4,move);
         button(142.,275.,50.,"CENTER",6,false);
     }else{
-        int row=clamp(int((p.y-290.)/28.),0,2);
+        int row=p.y<318.?0:1;
         float y=304.+28.*float(row);
-        int view=int(reg(0).w),bg=int(reg(4).y),mat=int(reg(4).z);
+        int view=int(reg(0).w),bg=int(reg(4).y);
         uvec3 word=view==1?"FRONT":view==2?"THREE QTR":view==3?"REFERENCE":view==4?"LEFT":
             view==5?"RIGHT":view==6?"BACK":view==7?"LOW":"CUSTOM";
         if(row==1)word=bg==0?"MOONLIGHT":bg==1?"CITY":"STUDIO";
-        if(row==2)word=mat==0?"PORTRAIT":mat==1?"CLAY":"SCULPT";
         tile(vec2(89.,y),vec2(156.,23.),4.,vec3(.15,.185,.27));
-        label(row==0?"VIEW":row==1?"SCENE":"MODE",vec2(16.,y-3.7),1.22,muted);
+        label(row==0?"VIEW":"SCENE",vec2(16.,y-3.7),1.22,muted);
         label(word,vec2(72.,y-3.7),1.22,paper);
         label(">",vec2(154.,y-3.7),1.22,gold);
     }

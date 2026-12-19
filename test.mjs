@@ -6,7 +6,17 @@ const src=readFileSync(new URL('Sienna.glsl',import.meta.url),'utf8');
 const modules=['core','anatomy','studio','eyes','hair','surface','lens'];
 assert.equal(src,modules.map(n=>readFileSync(new URL(n+'.glsl',import.meta.url),'utf8')).join('\n'),
              'Rebuild Sienna.glsl after editing its modules');
-assert(page.includes(src));
+const webgl=page.split('<script id="image" type="text/glsl">')[1].split('</script>')[0].trim();
+const bufferB=readFileSync(new URL('shadertoy/BufferB.glsl',import.meta.url),'utf8');
+const image=readFileSync(new URL('shadertoy/ImagePass.glsl',import.meta.url),'utf8');
+// Both renderers must use the same optimized geometry. Undo only the
+// adapter for Shadertoy's entry point, dimensions and portrait-only UI.
+const portrait=bufferB.slice(bufferB.indexOf('// SIENNA    /'),bufferB.indexOf('void mainImage(out vec4 color,in vec2 F)'));
+assert.equal(portrait.replace('void renderSienna(', 'void mainImage(')
+    .replaceAll('renderSize.', 'iResolution.').replace('if(material>3.)return','if(MODE==0&&material>3.)return').trim(),webgl);
+assert(webgl.includes('if(candidates(origin))')&&webgl.includes('cavityAO'));
+assert([bufferB,image].every(s=>s.includes('if(!still||iResolution.y<=1080.)return iResolution.xy;')));
+assert(image.includes('texelFetch(iChannel1,ivec2(F),0)'));
 assert(!/\b(?:sampler\w+|texture\w*|texelFetch|iFrame)\b/.test(src.replace(/\/\/[^\n]*/g,'')));
 assert(page.includes('gl.drawArrays(gl.POINTS,'));
 assert(page.includes('uniform float smileControl,motionTime,browControl;'));
@@ -15,6 +25,21 @@ assert(!page.includes('id="excerpt"') && page.includes('id="localAudio"'));
 const binary=Buffer.from(page.match(/const cpu="(.*?)";/)[1], 'base64');
 const js=page.split('<script>')[1].split('</script>')[0];
 new Function(js);
+const dimensions=new Function(js.slice(js.indexOf('function dimensions('),js.indexOf('function resetCounter('))+';return dimensions')();
+assert.deepEqual(dimensions(475.5,713.25,2,1),[951,1427]);
+assert.deepEqual(dimensions(475.5,713.25,2,.5),[476,713]);
+assert.deepEqual(dimensions(390,585,3,.25),[293,439]);
+assert(page.includes('<option value="1" selected>Native</option>'));
+const countFrames=new Function('fps','performance','document',
+    'let playing=true,exporting=false,frameStart=0,frameCount=0;'+
+    js.slice(js.indexOf('function resetCounter('),js.indexOf('function sizePortrait('))+
+    'return {presented,resetCounter}');
+const fps={},clock={t:100,now(){return this.t}};
+const meter=countFrames(fps,clock,{hidden:false});
+for(let i=0;i<=15;i++){meter.presented();clock.t+=50}
+assert.equal(fps.textContent,'20.0 FPS');
+meter.resetCounter();
+assert.equal(fps.textContent,'— FPS');
 const {bindings,renderSegment}=new Function(js.slice(js.indexOf('function bindings'),js.indexOf('// Render the GLSL Sound'))
     +js.slice(js.indexOf('function eyeTarget'),js.indexOf('function workerMain'))+';return {bindings,renderSegment}')();
 const {instance}=await WebAssembly.instantiate(binary,bindings());

@@ -1,14 +1,14 @@
 // The panel and controls use Buffer A in iChannel0.
 // Drag portrait to orbit. Click SIENNA to hide the controls.
-// Use the native Shadertoy volume and capture controls for sound and stills.
+// Use the native Shadertoy capture control for stills.
 vec4 rig(int n){return texelFetch(iChannel0,ivec2(n,0),0);}
 vec3 viewPose,gazeControl;
 vec4 hairSwing,hoopSwing,necklaceSwing;
 vec2 modelOffset;
-int materialMode,fastPass,backdropMode;
+int fastPass,backdropMode;
 float eyeSizeControl,smileControl,motionTime,browControl,mouthControl;
 #define SIENNA_VIEWER
-#define MODE materialMode
+#define MODE 0
 #define AA 2
 vec2 renderSize;
 // PORTRAIT
@@ -21,7 +21,6 @@ void mainImage(out vec4 color,in vec2 F){
     mouthControl=face.y;
     browControl=face.z;
     eyeSizeControl=face.w;
-    materialMode=int(scene.z);
     backdropMode=int(scene.y);
     fastPass=scene.x<.5||iMouse.z>0.||iResolution.y>850.?1:0;
     motionTime=rig(5).x;

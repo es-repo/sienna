@@ -8,6 +8,8 @@ import tempfile
 import sys
 from pathlib import Path
 
+from shadertoy.gpu import optimize
+
 ROOT = Path(__file__).resolve().parent
 PARTS = ['core', 'anatomy', 'studio', 'eyes', 'hair', 'surface', 'lens']
 
@@ -43,7 +45,7 @@ def package(temp, compile_cmd):
     shader = source()
     (ROOT / 'Sienna.glsl').write_text(shader)
     html = (ROOT / 'viewer.html').read_text()
-    (ROOT / 'index.html').write_text(html.replace('/*GLSL*/', shader).replace('/*WASM*/', binary))
+    (ROOT / 'index.html').write_text(html.replace('/*GLSL*/', optimize(shader, shading_modes=True)).replace('/*WASM*/', binary))
     subprocess.run([sys.executable, ROOT / 'shadertoy' / 'build.py'], check=True)
 
 

@@ -1,6 +1,7 @@
 """Generate the visual passes from Sienna's canonical GLSL source."""
 from pathlib import Path
 import re
+from gpu import block, optimize
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -28,9 +29,6 @@ def pack(m):
     values=[sum(alphabet.index(c)<<(6*j) for j,c in enumerate(text[i:i+5])) for i in (0,5,10)]
     return 'uvec3('+','.join(str(x)+'u' for x in values)+')'
 
-def block(src,start,end):
-    return src[src.index(start):src.index(end,src.index(start))]
-
 core=(ROOT/'core.glsl').read_text()
 shared=(block(core,'float sat(','float bell(')+block(core,'float hash(','float noise(')+
         block(core,'vec3 faceTarget(','void expression(')+block(core,'float glance(','// Steady-state'))
@@ -39,6 +37,7 @@ buf=shared+(HERE/'state.glsl').read_text()+font+panel
 (HERE/'BufferA.glsl').write_text(buf)
 src=(ROOT/'Sienna.glsl').read_text().replace('void mainImage(','void renderSienna(')
 src=src.replace('iResolution.xy','renderSize.xy').replace('iResolution.y','renderSize.y')
+src=optimize(src)
 scale=(HERE/'scale.glsl').read_text()
 render=(HERE/'render.glsl').read_text().replace('// PORTRAIT',src)
 (HERE/'BufferB.glsl').write_text(scale+render)

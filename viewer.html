@@ -11,7 +11,12 @@
 body{margin:0;display:grid;grid-template-rows:minmax(0,1fr) var(--rail);height:100vh;height:100dvh}
 main{position:relative;display:grid;place-items:center;touch-action:none;cursor:grab;user-select:none;overflow:hidden}
 main:active{cursor:grabbing}
-canvas{width:min(100%,(100dvh - var(--rail))*2/3);height:auto;display:block;outline-offset:-3px}
+canvas{width:min(100%,(100dvh - var(--rail))*2/3);height:auto;aspect-ratio:2/3;display:block;outline-offset:-3px}
+#performance{position:fixed;top:14px;left:14px;display:flex;align-items:center;gap:9px;padding:4px 10px 4px 4px;border-radius:10px;background:#181716ed;border:1px solid #ffffff20;font-size:12px;font-variant-numeric:tabular-nums}
+#resolution{font:inherit;color:#f5eee4;background:#35312e;border:1px solid #ffffff15;border-radius:6px;padding:0 6px;cursor:pointer;height:29px}
+#resolution:hover{background:#49443f}
+#fps{color:#f0c798;text-align:center;min-width:53px}
+@media(max-width:700px){#performance{top:6px;left:6px;font-size:11px;gap:5px;padding:3px 6px 3px 3px}#resolution{height:25px}}
 footer,.controls,.group,.hint{display:flex;align-items:center;gap:10px}
 footer{border-top:1px solid #ffffff14;background:#1b1a19;padding:0 22px;justify-content:space-between}
 .controls{gap:16px}
@@ -102,6 +107,17 @@ main[data-move],main[data-move]:active{cursor:move}
 <canvas width="960" height="1440" tabindex="0" role="img" aria-label="Sienna. Drag or use the arrow keys to rotate. Choose Move or Shift-drag to reposition. Scroll to zoom and double-click to reset."></canvas>
 <div id="status" role="status">Rendering portrait…</div>
 </main>
+<aside id="performance" aria-label="Animation performance">
+<select id="resolution" aria-label="Animation resolution" title="Animation resolution">
+<option value="1" selected>Native</option>
+<option value=".75">75%</option>
+<option value=".5">50%</option>
+<option value=".3333333333333333">33%</option>
+<option value=".25">25%</option>
+<option value=".125">12.5%</option>
+</select>
+<span id="fps" title="Completed frames per second">— FPS</span>
+</aside>
 <footer>
 <div class="hint"><button id="motion" title="Pause motion for a detailed still">Pause</button>
 <button id="expressions" aria-pressed="true" aria-label="Auto expressions" title="Stop automatic expressions"><span>Auto<span class="wideText"> expressions</span><span class="shortText"> face</span></span></button>
@@ -181,17 +197,54 @@ main[data-move],main[data-move]:active{cursor:move}
 <script>
 'use strict';
 const $=s=>document.querySelector(s);
-const canvas=$('canvas'), ctx=canvas.getContext('2d',{alpha:false});
+let canvas=$('canvas');
 const statusLine=$('#status'),stage=$('main'),saveButton=$('#save');
 const cpu="/*WASM*/";
 const sources=$('#image').textContent;
-const tile=12;
+const tile=32;
 const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+const resolution=$('#resolution'),fps=$('#fps');
+let liveSize,layoutKey='',sizeRevision=0,frameStart=0,frameCount=0;
+function dimensions(width,height,ratio,scale){
+    return [width,height].map(v=>Math.max(1,Math.round(v*ratio*scale)));
+}
+function resetCounter(){
+    frameStart=0;
+    frameCount=0;
+    fps.textContent=playing?'— FPS':'Paused';
+}
+function presented(){
+    if(!playing||document.hidden||exporting)return;
+    const now=performance.now();
+    if(!frameStart){frameStart=now;return}
+    frameCount++;
+    if(now-frameStart>=750){
+        fps.textContent=(1000*frameCount/(now-frameStart)).toFixed(1)+' FPS';
+        frameStart=now;
+        frameCount=0;
+    }
+}
+function sizePortrait(){
+    const {width,height}=canvas.getBoundingClientRect();
+    const ratio=window.devicePixelRatio||1;
+    const key=[width,height,ratio,resolution.value].join('/');
+    if(key===layoutKey)return;
+    layoutKey=key;
+    sizeRevision++;
+    for(const option of resolution.options){
+        const [w,h]=dimensions(width,height,ratio,Number(option.value));
+        option.dataset.label??=option.textContent;
+        option.textContent=option.dataset.label+' · '+w+' × '+h;
+        if(option.selected)liveSize=[w,h];
+    }
+    resetCounter();
+}
+function resizeCanvas(w,h){
+    if(canvas.width!==w)canvas.width=w;
+    if(canvas.height!==h)canvas.height=h;
+}
 function renderer(){
-    const surface=document.createElement('canvas');
-    surface.width=1440;
-    surface.height=2160;
-    const gl=surface.getContext('webgl2',{alpha:false,antialias:false,depth:false,preserveDrawingBuffer:true});
+    const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:false,preserveDrawingBuffer:true});
     if(!gl || gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1]<tile)throw Error('Point rendering unavailable');
     const program=gl.createProgram();
     function compile(type,source){
@@ -207,15 +260,16 @@ function renderer(){
     compile(gl.VERTEX_SHADER,`
         uniform vec2 size;
         void main(){
-            int columns=int(size.x)/12;
+            int columns=int(size.x)/${tile};
             vec2 q=vec2(gl_VertexID%columns,gl_VertexID/columns)+.5;
-            gl_Position=vec4(q*24./size-1.,0.,1.);
-            gl_PointSize=12.;
+            gl_Position=vec4(q*${tile*2}./size-1.,0.,1.);
+            gl_PointSize=${tile}.;
         }`);
     compile(gl.FRAGMENT_SHADER,`
         precision highp float;
         precision highp int;
         uniform vec3 iResolution;
+        uniform int iFrame;
         uniform int materialMode,fastPass,backdropMode;
         uniform float eyeSizeControl;
         uniform vec3 viewPose,gazeControl;
@@ -235,28 +289,35 @@ function renderer(){
     const res=loc('iResolution'),size=loc('size'),mode=loc('materialMode'),backdrop=loc('backdropMode'),eyes=loc('eyeSizeControl');
     const pose=loc('viewPose'),offset=loc('modelOffset'),quality=loc('fastPass'),smile=loc('smileControl'),brows=loc('browControl'),time=loc('motionTime');
     const gaze=loc('gazeControl'),mouth=loc('mouthControl'),locks=loc('hairSwing'),hoops=loc('hoopSwing'),chain=loc('necklaceSwing');
-    async function flush(){
-        const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
-        if(!fence)throw Error('WebGL context lost');
-        gl.flush();
-        try{
-            for(;;){
-                await nextFrame();
-                const s=gl.clientWaitSync(fence,0,0);
-                if(s===gl.WAIT_FAILED||gl.isContextLost())throw Error('WebGL unavailable');
-                if(s!==gl.TIMEOUT_EXPIRED)return;
-            }
-        }finally{gl.deleteSync(fence)}
+    const frameIndex=loc('iFrame');
+    let frame=0,still=null;
+    function stillTarget(w,h){
+        if(!still){
+            // Only allocate the full export surface once a still is requested.
+            still=gl.createFramebuffer();
+            gl.bindFramebuffer(gl.FRAMEBUFFER,still);
+            const buffer=gl.createRenderbuffer();
+            gl.bindRenderbuffer(gl.RENDERBUFFER,buffer);
+            gl.renderbufferStorage(gl.RENDERBUFFER,gl.RGBA8,w,h);
+            gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.RENDERBUFFER,buffer);
+            gl.bindRenderbuffer(gl.RENDERBUFFER,null);
+            if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)
+                throw Error('Still framebuffer unavailable');
+        }
+        return still;
     }
-    // A single shaded sample per pixel keeps lashes and hair in motion.
-    // Resize in complete rows of tiles, with hysteresis to avoid flicker.
-    let liveWidth=480,meanMs=40,frames=0;
     return async (view,pass,cancelled)=>{
-        const start=performance.now();
-        const w=pass===3||pass===0?liveWidth:pass===1?648:1440,h=w*1.5;
-        gl.viewport(0,0,w,h);
+        const [w,h]=pass===2?[1440,2160]:pass===1?[648,972]:liveSize;
+        // Pad the viewport, not the image. The framebuffer clips the last
+        // row and column of point sprites at the exact native dimensions.
+        const columns=Math.ceil(w/tile),rows=Math.ceil(h/tile);
+        const tw=columns*tile,th=rows*tile;
+        if(pass!==2)resizeCanvas(w,h);
+        gl.bindFramebuffer(gl.FRAMEBUFFER,pass===2?stillTarget(w,h):null);
+        gl.viewport(0,0,tw,th);
         gl.uniform3f(res,w,h,1);
-        gl.uniform2f(size,w,h);
+        gl.uniform2f(size,tw,th);
+        gl.uniform1i(frameIndex,frame++);
         gl.uniform3f(pose,view.yaw,view.pitch,view.zoom);
         gl.uniform2f(offset,view.panX,view.panY);
         gl.uniform1f(smile,view.smile);
@@ -271,25 +332,28 @@ function renderer(){
         gl.uniform1i(backdrop,view.backdrop);
         gl.uniform1f(eyes,view.eyeSize);
         gl.uniform1i(quality,pass===3||pass===0?1:0);
-        // Bound outstanding high-resolution work so a new drag takes priority.
-        const rows=h/tile,batch=pass===2?30:rows;
+        // A moving portrait is one draw. For a detailed still, yield between
+        // strips so an orbit or a new expression can cancel the refinement.
+        const batch=pass===2?Math.ceil(360/tile):rows;
         for(let i=0;i<rows;i+=batch){
-            gl.drawArrays(gl.POINTS,i*w/tile,Math.min(batch,rows-i)*w/tile);
-            await flush();
+            gl.drawArrays(gl.POINTS,i*columns,Math.min(batch,rows-i)*columns);
+            if(i+batch<rows)await nextFrame();
             if(cancelled())return;
         }
-        if(gl.isContextLost()||gl.getError())throw Error('GPU context lost');
-        canvas.width=w;canvas.height=h;
-        ctx.drawImage(surface,0,surface.height-h,w,h,0,0,w,h);
-        if(pass===0||pass===3){
-            const elapsed=Math.min(165,performance.now()-start);
-            meanMs=.81*meanMs+.19*elapsed;
-            if(++frames%10===0){
-                if(meanMs>53)liveWidth=Math.max(264,liveWidth-48);
-                if(meanMs<30)liveWidth=Math.min(792,liveWidth+24);
-            }
+        if(pass===2){
+            resizeCanvas(w,h);
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER,still);
+            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,null);
+            gl.blitFramebuffer(0,0,w,h,0,0,w,h,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+            gl.bindFramebuffer(gl.FRAMEBUFFER,null);
         }
-        canvas.dataset.renderer='WebGL 2';
+        // Avoid forcing a GPU round trip on each animation frame.
+        if(gl.isContextLost()||((frame===1||pass===2)&&gl.getError()))throw Error('GPU context lost');
+        if(frame===1)canvas.dataset.renderer='WebGL 2';
+        if(pass===0||pass===3){
+            await nextFrame();
+            presented();
+        }
     };
 }
 function bindings(){
@@ -409,6 +473,13 @@ function workerMain(){
 }
 async function software(){
     const module=await compiled;
+    // A canvas with a WebGL context cannot be rebound to Canvas 2D.
+    const fallback=canvas.cloneNode(false);
+    const ctx=fallback.getContext('2d',{alpha:false});
+    layoutObserver.unobserve(canvas);
+    canvas.replaceWith(fallback);
+    canvas=fallback;
+    layoutObserver.observe(canvas);
     const workers=[];
     try{
         const code=[bindings,eyeTarget,renderSegment,workerMain].map(f=>f.toString()).join('\n')+'\nworkerMain()';
@@ -419,7 +490,8 @@ async function software(){
     }catch(e){console.info('Single-threaded rendering',e)}
     const api=new WebAssembly.Instance(module,bindings()).exports;
     return async(view,pass,cancelled)=>{
-        const quick=pass===0||pass===3,w=quick?(workers.length?144:80):pass===1?312:960,h=w*1.5;
+        const quick=pass===0||pass===3;
+        const [w,h]=quick?liveSize:pass===1?[312,468]:[960,1440];
         const frame=new ImageData(w,h);
         let start=0,done=0;
         function accept(index,pixels){
@@ -432,7 +504,7 @@ async function software(){
                 await Promise.all(workers.map(worker=>new Promise((resolve,reject)=>{
                     function submit(){
                         if(cancelled()||start>=w*h){resolve();return}
-                        const count=Math.min(quick?720:2400,w*h-start);
+                        const count=Math.min(2400,w*h-start);
                         worker.postMessage({module,w,h,start,count,view,quick});
                         start+=count;
                     }
@@ -454,9 +526,10 @@ async function software(){
             }
         }
         if(cancelled())return;
-        canvas.width=w;canvas.height=h;
+        resizeCanvas(w,h);
         ctx.putImageData(frame,0,0);
         canvas.dataset.renderer='WebAssembly';
+        if(quick)presented();
     };
 }
 
@@ -616,7 +689,8 @@ function message(label){
 async function render(job){
     // Complete an in-flight draft, skip obsolete refinements, then render
     // the newest pointer position. This keeps even the CPU path moving.
-    const stale=()=>job.id!==revision&&(job.pass===1||job.pass===2||job.pass===3&&(!playing||exporting));
+    const stale=()=>resized(job)||
+        job.id!==revision&&(job.pass===1||job.pass===2||job.pass===3&&(!playing||exporting));
     if(!usingCPU){
         try{
             if(!device)device=renderer();
@@ -630,8 +704,11 @@ async function render(job){
     }
     if(!stale())await device(job.view,job.pass,stale);
 }
+function resized(job){
+    return (job.pass===0||job.pass===3)&&job.size!==sizeRevision;
+}
 async function queue(pass){
-    pending={id:revision,view:{...view},pass};
+    pending={id:revision,view:{...view},pass,size:sizeRevision};
     if(working)return;
     working=true;
     try{
@@ -639,7 +716,7 @@ async function queue(pass){
             const job=pending;
             pending=null;
             await render(job);
-            if(job.id!==revision)continue;
+            if(job.id!==revision||resized(job))continue;
             shown=job.view;
             if(automatic)syncFace(shown);
             if(job.pass===1){
@@ -904,10 +981,10 @@ document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{
 function animate(now){
     animationFrame=0;
     if(!playing&&!inertia.active)return;
-    animationFrame=requestAnimationFrame(animate);
-    if(working||exporting||document.hidden)return;
-    if(lastFrame&&now-lastFrame<1000/30-1)return;
-    if(pointer&&!inertia.active)return;
+    if(working||exporting||document.hidden||pointer&&!inertia.active){
+        animationFrame=requestAnimationFrame(animate);
+        return;
+    }
     // Keep the idle clock still during a drag. Secondary motion can
     // settle while the pointer is held or the expression is paused.
     if(playing&&!pointer&&lastFrame){
@@ -919,8 +996,10 @@ function animate(now){
     if(playing&&!pointer)queue(3);
     else if(inertia.active||pointer)queue(0);
     else queue(1);
+    if(playing||inertia.active)animationFrame=requestAnimationFrame(animate);
 }
 function updateMotion(){
+    resetCounter();
     cancelAnimationFrame(animationFrame);
     animationFrame=0;
     motionButton.toggleAttribute('data-paused',!playing);
@@ -933,6 +1012,7 @@ function updateMotion(){
 // Keep the current image visible until the detailed render is ready.
 function refinePose(save){
     clearTimeout(delay);
+    resetCounter();
     revision++;
     exporting=save;
     saveButton.disabled=true;
@@ -950,7 +1030,14 @@ motionButton.onclick=()=>{
     if(playing)redraw();
     else refinePose(false);
 };
-document.addEventListener('visibilitychange',()=>{lastFrame=0;inertia.last=null});
+document.addEventListener('visibilitychange',()=>{lastFrame=0;inertia.last=null;resetCounter()});
+resolution.onchange=()=>{
+    sizePortrait();
+    if(playing&&!exporting)queue(3);
+};
+window.addEventListener('resize',sizePortrait);
+const layoutObserver=new ResizeObserver(sizePortrait);
+layoutObserver.observe(canvas);
 saveButton.onclick=()=>{
     if(!playing){downloadImage();return}
     refinePose(true);
@@ -963,6 +1050,7 @@ function downloadImage(){
         link.click();setTimeout(()=>URL.revokeObjectURL(link.href),10000);
     });
 }
+sizePortrait();
 startExpressions();
 updateMotion();
 redraw();

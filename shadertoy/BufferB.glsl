@@ -1,21 +1,21 @@
-// Keep animation responsive on high-DPI displays. Pausing uses a
-// larger render target. The controls always use the native resolution.
+// Render motion at the player's full pixel dimensions.
+// The panel's Pause retains its existing 1080p still limit.
 vec2 resolutionForPortrait(){
     bool still=texelFetch(iChannel0,ivec2(4,0),0).x>.5&&iMouse.z<=0.;
-    float target=still?1080.:490.;
-    return floor(iResolution.xy*min(1.,target/iResolution.y));
+    if(!still||iResolution.y<=1080.)return iResolution.xy;
+    return floor(iResolution.xy*(1080./iResolution.y));
 }
 // The panel and controls use Buffer A in iChannel0.
 // Drag portrait to orbit. Click SIENNA to hide the controls.
-// Use the native Shadertoy volume and capture controls for sound and stills.
+// Use the native Shadertoy capture control for stills.
 vec4 rig(int n){return texelFetch(iChannel0,ivec2(n,0),0);}
 vec3 viewPose,gazeControl;
 vec4 hairSwing,hoopSwing,necklaceSwing;
 vec2 modelOffset;
-int materialMode,fastPass,backdropMode;
+int fastPass,backdropMode;
 float eyeSizeControl,smileControl,motionTime,browControl,mouthControl;
 #define SIENNA_VIEWER
-#define MODE materialMode
+#define MODE 0
 #define AA 2
 vec2 renderSize;
 // SIENNA    /    interactive studio portrait
@@ -94,7 +94,14 @@ float hash(vec2 p){
 float noise(vec2 p){
     vec2 f=fract(p),k=floor(p);
     f=f*f*(3.-2.*f);
-    return mix(mix(hash(k),hash(k+vec2(1,0)),f.x),mix(hash(k+vec2(0,1)),hash(k+1.),f.x),f.y);
+    vec4 x=vec4(k.x,k.x+1.,k.x,k.x+1.);
+    vec4 y=vec4(k.y,k.y,k.y+1.,k.y+1.);
+    vec4 u=fract(x*.1031),v=fract(y*.11369),w=fract(x*.13787);
+    vec3 a0=vec3(u.x,v.x,w.x),a1=vec3(u.y,v.y,w.y),a2=vec3(u.z,v.z,w.z),a3=vec3(u.w,v.w,w.w);
+    vec4 m=vec4(dot(a0,a0.yzx+19.19),dot(a1,a1.yzx+19.19),dot(a2,a2.yzx+19.19),dot(a3,a3.yzx+19.19));
+    u+=m;v+=m;w+=m;
+    vec4 a=fract((u+v)*w);
+    return mix(mix(a.x,a.y,f.x),mix(a.z,a.w,f.x),f.y);
 }
 float grain(vec2 p){return 2.*noise(p)-1.;}
 float ell(vec3 p,vec3 r){
@@ -1156,13 +1163,22 @@ float capInset(vec3 p,float roots){
     cut-=.94*side*G((p.z-23.)/7.,(y-216.)/14.);
     return cut;
 }
-float hair(vec3 p){
+float hair(vec3 p,float closest){
     float y=p.y;
-    float roots=hairEdge(p);
-    float cap=softMax(scalp(p)+capInset(p,roots),roots,12.);
-    if(y<92.)return cap;
+    // In front of the lower face and chest both cap and drape
+    // clear the current hit, including the smooth union below.
+    if(closest<17.&&p.z>95.&&y>219.)return closest;
+    if(y>392.&&p.z>41.&&closest<36.)return closest;
+    float cap=scalp(p);
+    if(cap-2.<closest+28.){
+        float roots=hairEdge(p);
+        cap=softMax(cap+capInset(p,roots),roots,12.);
+    }
+    if(y<110.)return cap;
+    if(p.z>87.&&y<306.&&min(closest,cap)<16.)return cap;
     vec3 layer=nape(y);
     vec2 v=vec2(p.x,(p.z-layer.z)*layer.x/layer.y);
+    if(.665*(length(v)-layer.x-6.43)>min(cap,closest)+28.)return cap;
     float flow=v.x+.28*v.y+3.*sin(y*.047+v.x*.071)+1.7*sin(.079*y-.11*v.y);
     float gather=S(243.,408.,y);
     float ridges=gather*(3.65*sin(.168*flow)+2.*sin(.307*flow+1.8)+.78*sin(.69*flow-.008*y));
@@ -1218,7 +1234,7 @@ vec2 scene(vec3 p,float limit){
         if(jewel<hit.x)hit=vec2(jewel,5.);
     }
     if(MODE!=3&&hairBound<hit.x){
-        float t=hairBound>limit?hairBound:hair(hairPoint(h));
+        float t=hairBound>limit?hairBound:hair(hairPoint(h),hit.x);
         if(t<hit.x)hit=vec2(t,4.);
     }
     return hit;
@@ -1226,44 +1242,61 @@ vec2 scene(vec3 p,float limit){
 
 // Parallel rays keep the proportions consistent during an orbit.
 // Cross sections are distance estimates. Understep on steep relief.
+// One distance-field call site for marching, bisection, both normal
+// radii and the contact-shadow samples. Preserve the step sequence.
+vec3 detailed,wideN;
+float cavityAO;
 vec2 hitTest(vec3 origin){
-    // The near plane must clear the closer shoulder at full elevation.
-    float z=385.+349.*S(316.,484.,origin.y)*S(.03,.42,eyeAxis.y),last=z;
-    for(int i=0;i<340;i++){
-        vec2 s=scene(origin+eyeAxis*z,15.);
-        if(s.x<.017){
-            if(s.x<-.025){
-                for(int j=0;j<7;j++){
-                    float mid=.5*(z+last);
-                    vec2 k=scene(origin+eyeAxis*mid,15.);
-                    if(k.x>0.)last=mid;
-                    else {z=mid;s=k;}
-                }
-            }
-            return vec2(z,s.y);
-        }
-        last=z;
-        // The sloped jaw and rounded chin now share a continuous field.
-        // A small minimum advance avoids stalling along their silhouette.
-        z-=clamp(s.x*.556,.092,78.);
-        if(z< -386.)break;
-    }
-    return vec2(0.);
-}
-float field(vec3 p){return scene(p,35.).x;}
-vec3 normalAtScale(vec3 p,float radius){
-    vec2 e=vec2(radius,0);
-    return normalize(vec3(field(p+e.xyy)-field(p-e.xyy),
-            field(p+e.yxy)-field(p-e.yxy),field(p+e.yyx)-field(p-e.yyx)));
-}
-vec3 normalAt(vec3 p){return normalAtScale(p,.16);}
-float contact(vec3 p,vec3 n){
+    float z=385.+349.*S(316.,484.,origin.y)*S(.03,.42,eyeAxis.y);
+    float last=z,material=0.;
+    vec3 delta=vec3(0.),g=vec3(0.);
     float amount=0.,d=1.1;
-    for(int i=0;i<5;i++){
-        amount+=sat(.85-field(p+n*d)/d);
-        d*=2.32;
+    // Negative phases are ray search and its optional seven refinements.
+    // 0..5 and 6..11 are paired gradient samples, 12..16 are contact.
+    int k=-8;
+    // iFrame is nonnegative. Keep a dynamic loop to discourage unrolling.
+    for(int iter=min(iFrame,0);iter<364;iter++){
+        float depth=(k> -8 && k<0)?.5*(z+last):z;
+        vec3 p=origin+eyeAxis*depth;
+        if(k>=0)p+=delta;
+        vec2 h=scene(p,k<0?15.:35.);
+        if(k<0){
+            if(k== -8){
+                if(h.x>=.017){
+                    last=z;
+                    z-=clamp(h.x*.556,.092,78.);
+                    if(z< -386.||iter>=339)return vec2(0.);
+                    continue;
+                }
+                material=h.y;
+                if(h.x>=-.025)k=-1;
+            }else if(h.x>0.)last=depth;
+            else{z=depth;material=h.y;}
+            delta=vec3(.16,0.,0.);
+        }else if(k<12){
+            g+=sign(delta)*h.x;
+            if(k==5||k==11){
+                vec3 v=viewDir(normalize(g));
+                if(k==5){
+                    detailed=v;
+                    if(material>3.)return vec2(z,material);
+                    g=vec3(0.);
+                    delta=vec3(4.65,0.,0.);
+                }else{
+                    wideN=v;
+                    delta=modelDir(detailed)*d;
+                }
+            }else delta=(k&1)==0?-delta:-delta.zxy;
+        }else{
+            amount+=sat(.85-h.x/d);
+            if(k==16)break;
+            d*=2.32;
+            delta=modelDir(detailed)*d;
+        }
+        k++;
     }
-    return exp(-.32*amount);
+    cavityAO=exp(-.32*amount);
+    return vec2(z,material);
 }
 // A softened occluder for the shadow cast across the neck by the jaw.
 float blockers(vec3 p){
@@ -1297,7 +1330,7 @@ vec3 sculpt(vec3 p,vec3 n){
     float key=sat(.16+.84*dot(n,source));
     float fill=sat(dot(n,normalize(vec3(-.82,-.05,.37))));
     float edge=sat(dot(n,normalize(vec3(-.93,-.42,-.37))));
-    float ao=contact(p,modelDir(n));
+    float ao=cavityAO;
     float high=pow(sat(dot(n,normalize(source+vec3(0,0,1)))),36.);
     float v=.335+.40*key+.139*fill+.164*edge+.054*high+.045*sat(n.z);
     return vec3(.993,.978,.965)*v*(.39+.61*ao);
@@ -1313,7 +1346,7 @@ vec3 lightSkin(vec3 p,vec3 N,vec3 micro,vec3 dye,float oil,float occlusion,float
     vec3 fill=normalize(vec3(-.95,-.13,.26));
     vec3 rim=normalize(vec3(.96,-.85,-.44));
     vec3 bounce=vec3(.079,.049,.034)*sat(.4+.6*N.y);
-    float ao=mix(contact(p,modelDir(N)),1.,.33)*occlusion;
+    float ao=mix(cavityAO,1.,.33)*occlusion;
     float shadow=1.;
     if(bodyWeight>0.&&p.y<515.){
         float vis=visibility(p+modelDir(1.2*N),modelDir(key));
@@ -1321,7 +1354,7 @@ vec3 lightSkin(vec3 p,vec3 N,vec3 micro,vec3 dye,float oil,float occlusion,float
     }
     // Approximate shallow diffusion by sampling the field on a wider
     // scale. Red light travels farther through skin than blue light.
-    vec3 wide=viewDir(normalAtScale(p,4.65));
+    vec3 wide=wideN;
     vec3 softN=normalize(mix(N,wide,.42));
     vec3 energy=mix(vec3(dot(key,N)),vec3(dot(key,wide)),vec3(.74,.43,.25));
     vec3 w=vec3(.666,.381,.245);
@@ -2562,14 +2595,31 @@ vec3 ocean(vec2 screen){
 #define POSITION vec2(0.)
 #endif
 #endif
+// The solid model lies in the union of these conservative boxes.
+// The loose strands and lashes still run on rays missing all the solids.
+bool probeBox(vec3 p,vec3 inv,vec3 halfSize){
+    vec3 c=-p*inv,r=abs(inv)*halfSize;
+    vec3 lo=c-r,hi=c+r;
+    return max(max(lo.x,lo.y),lo.z)<=min(min(hi.x,hi.y),hi.z);
+}
+bool candidates(vec3 origin){
+    vec3 oh=localPoint(origin),ih=1./(headEye+vec3(1.e-15));
+    if(probeBox(oh-vec3(0,233,0),ih,vec3(137,204,158)))return true;
+    if(probeBox(oh-vec3(0,506,-95),ih,vec3(132.+200.*abs(bendEnds.x)+520.*abs(bendEnds.z)+90.*length(bendNeck),293.,164.)))return true;
+    vec3 q=origin-vec3(pivot.x,0.,0.),ir=1./(eyeAxis+vec3(1.e-15));
+    if(probeBox(q-vec3(0,352,-30),ir,vec3(112,167,112)))return true;
+    if(probeBox(q-vec3(0,1100,0),ir,vec3(186,701,182)))return true;
+    return probeBox(q-vec3(0,1100,0),ir,vec3(272,646,148));
+}
 vec3 picture(vec2 screen){
     vec2 p=screen-POSITION;
     vec3 origin=pivot+modelDir(vec3(p-pivot.xy,0.));
-    vec2 hit=hitTest(origin);
+    vec2 hit=vec2(0.);
+    if(candidates(origin))hit=hitTest(origin);
     vec3 c;
     if(hit.y>0.){
         vec3 pt=origin+eyeAxis*hit.x;
-        c=subject(pt,viewDir(normalAt(pt)),hit.y);
+        c=subject(pt,detailed,hit.y);
     }else if(MODE==0&&BACKDROP==0)c=ocean(screen);
     else if(MODE==0&&BACKDROP==1)c=evening(screen);
     else c=vec3(.396,.366,.348)+.131*G((screen.x-159.)/221.,(screen.y-315.)/290.);
@@ -2614,7 +2664,8 @@ void renderSienna(out vec4 color,in vec2 F){
         vec2 offset=center-POSITION-project(headPoint(vec3(0.,334.,114.))).xy;
         if(abs(offset.x)<53.&&abs(offset.y)<23.+14.*abs(headEye.y))samples=2;
     }
-    for(int i=0;i<samples;i++)for(int j=0;j<samples;j++){
+    for(int tap=0;tap<samples*samples;tap++){
+        int i=tap>>1,j=tap&1;
         vec2 o=(vec2(i,j)+.5)/float(samples)-.5;
         vec2 aperture=vec2(hash(F+o),hash(F.yx+o+12.69))-.5;
         vec2 p=center+o*vec2(pitch,-pitch)+radius*aperture;
@@ -2639,7 +2690,6 @@ void mainImage(out vec4 color,in vec2 F){
     mouthControl=face.y;
     browControl=face.z;
     eyeSizeControl=face.w;
-    materialMode=int(scene.z);
     backdropMode=int(scene.y);
     fastPass=scene.x<.5||iMouse.z>0.||iResolution.y>850.?1:0;
     motionTime=rig(5).x;

@@ -56,7 +56,7 @@ vec4 updateRig(int slot){
         drag=-1;
         vec2 a=origin;
         if(clockState.w>.5&&inside(a,vec2(0.),vec2(55.,25.)))clockState.w=0.;
-        else if(clockState.w>.5||!inside(a,vec2(0.),vec2(178.,380.)))drag=scene.w>.5?2:1;
+        else if(clockState.w>.5||!inside(a,vec2(0.),vec2(178.,352.)))drag=scene.w>.5?2:1;
         else if(a.y<30.)clockState.w=1.;
         else if(a.y<58.){
             if(a.x<64.){
@@ -85,10 +85,9 @@ vec4 updateRig(int slot){
         }else if(a.y<318.){
             cam.w=cam.w<.5?1.:mod(cam.w-1.+(a.x<57.?6.:1.),7.)+1.;
             cam.xy=preset(int(cam.w));
-        }else if(a.y<346.){
+        }else{
             scene.y=mod(scene.y+(a.x<57.?2.:1.),3.);
-            scene.z=0.;
-        }else scene.z=scene.z==0.?1.:scene.z==1.?3.:0.;
+        }
     }
     if(reset){
         cam=vec4(0.,0.,1.,1.);

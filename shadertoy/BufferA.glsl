@@ -110,7 +110,7 @@ vec4 updateRig(int slot){
         drag=-1;
         vec2 a=origin;
         if(clockState.w>.5&&inside(a,vec2(0.),vec2(55.,25.)))clockState.w=0.;
-        else if(clockState.w>.5||!inside(a,vec2(0.),vec2(178.,380.)))drag=scene.w>.5?2:1;
+        else if(clockState.w>.5||!inside(a,vec2(0.),vec2(178.,352.)))drag=scene.w>.5?2:1;
         else if(a.y<30.)clockState.w=1.;
         else if(a.y<58.){
             if(a.x<64.){
@@ -139,10 +139,9 @@ vec4 updateRig(int slot){
         }else if(a.y<318.){
             cam.w=cam.w<.5?1.:mod(cam.w-1.+(a.x<57.?6.:1.),7.)+1.;
             cam.xy=preset(int(cam.w));
-        }else if(a.y<346.){
+        }else{
             scene.y=mod(scene.y+(a.x<57.?2.:1.),3.);
-            scene.z=0.;
-        }else scene.z=scene.z==0.?1.:scene.z==1.?3.:0.;
+        }
     }
     if(reset){
         cam=vec4(0.,0.,1.,1.);
@@ -268,7 +267,7 @@ vec4 panel(vec2 p){
     uv=p;
     aa=.57/scaleUI();
     bool compact=reg(5).w>.5;
-    vec2 size=compact?vec2(55.,25.):vec2(178.,380.);
+    vec2 size=compact?vec2(55.,25.):vec2(178.,352.);
     if(!inside(p,vec2(-1.),size+2.))return vec4(0.);
     float edge=rect(size*.5,size,compact?7.:11.);
     paint=mix(ink,vec3(.21,.27,.40),cover(-edge-1.));
@@ -310,15 +309,14 @@ vec4 panel(vec2 p){
         button(89.,275.,48.,uvec3(1401805u,0u,0u),4,move);
         button(142.,275.,50.,uvec3(89186627u,18u,0u),6,false);
     }else{
-        int row=clamp(int((p.y-290.)/28.),0,2);
+        int row=p.y<318.?0:1;
         float y=304.+28.*float(row);
-        int view=int(reg(0).w),bg=int(reg(4).y),mat=int(reg(4).z);
+        int view=int(reg(0).w),bg=int(reg(4).y);
         uvec3 word=view==1?uvec3(339276934u,0u,0u):view==2?uvec3(85271060u,4801600u,0u):view==3?uvec3(303325522u,1323909u,0u):view==4?uvec3(5267788u,0u,0u):
             view==5?uvec3(337670738u,0u,0u):view==6?uvec3(2895938u,0u,0u):view==7?uvec3(95180u,0u,0u):uvec3(256980291u,13u,0u);
         if(row==1)word=bg==0?uvec3(205059021u,5276105u,0u):bg==1?uvec3(6636099u,0u,0u):uvec3(152130835u,15u,0u);
-        if(row==2)word=mat==0?uvec3(307307472u,82497u,0u):mat==1?uvec3(6558467u,0u,0u):uvec3(271667411u,20u,0u);
         tile(vec2(89.,y),vec2(156.,23.),4.,vec3(.15,.185,.27));
-        label(row==0?uvec3(6050390u,0u,0u):row==1?uvec3(87576787u,0u,0u):uvec3(1328077u,0u,0u),vec2(16.,y-3.7),1.22,muted);
+        label(row==0?uvec3(6050390u,0u,0u):uvec3(87576787u,0u,0u),vec2(16.,y-3.7),1.22,muted);
         label(word,vec2(72.,y-3.7),1.22,paper);
         label(uvec3(40u,0u,0u),vec2(154.,y-3.7),1.22,gold);
     }
