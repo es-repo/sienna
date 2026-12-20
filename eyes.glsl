@@ -72,7 +72,7 @@ float browY(float u,float side){
 }
 float brow(vec2 p,float side){
     float x=abs(p.x);
-    p.y-=browShift(x);
+    p.y-=browShift(p.x);
     x+=browGather(x);
     float u=(x-19.47)/62.5;
     if(u<-.12||u>1.09||p.y<185.||p.y>232.)return 0.;
@@ -107,11 +107,13 @@ vec3 eyeMakeup(vec3 c,vec2 p,vec4 lid){
     float x=abs(p.x),side=sign(p.x);
     float y=p.y, u=lid.x, h=lid.y-y;
     // Smoke towards the temple, a bronze inner lid, pencil in the lash line.
-    float lifted=y-.42*browShift(x);
+    float lifted=y-.42*browShift(p.x);
     lifted+=eyeSize*(7.-5.*blink);
     float sweep=G((x-65.)/24.,(lifted-235.+.36*(x-61.))/11.);
     float orbit=G((x-51.)/30.,(lifted-232.+.1*(x-46.))/16.);
-    float fold=bell((h-8.45-5.6*blink-.63*sin(u*6.3))/1.41)*S(.01,.28,u)*S(1.08,.8,u);
+    float closure=blink*(1.-eyeSize);
+    float crease=mix(h-8.45-5.6*blink-.63*sin(u*6.3),lid.w-y-7.7-4.1*bell((u-.49)/.39),closure);
+    float fold=bell(crease/(1.41+.56*closure))*S(.01,.28,u)*S(1.08,.8,u);
     float lower=G((x-53.)/24.,(y-lid.z-1.8)/3.1);
     c*=1.-vec3(.372,.487,.483)*max(sweep,.94*orbit);
     c*=1.-vec3(.44,.47,.45)*fold;
@@ -252,7 +254,7 @@ vec3 eyes(vec3 c,vec3 p){
     c*=1.-.056*crease;
     // A short curved crease forms under the outer half of the lifted lid.
     float line=y-lid.z-5.3+12.*sq(u-.59)+.18*grain(.53*p.xy);
-    float fold=cheekLift*bell((u-.639)/.305);
+    float fold=cheekDrive(p.x)*bell((u-.639)/.305);
     c*=1.-.114*fold*bell(line/.87);
     c+=vec3(.043,.022,.018)*fold*bell((line+1.18)/1.27);
     // Confine wet-line highlights to the lid, clear of the nose bridge.

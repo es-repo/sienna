@@ -26,8 +26,13 @@ vec3 autoExpression(float t,float seed,vec3 initial){
     float key=floor(beat),u=fract(beat);
     vec3 current=key<.5?initial:faceTarget(key,seed);
     vec3 nextPose=faceTarget(key+1.,seed);
-    float delay=nextPose.z>current.z?.07:-.04;
-    vec3 ease=vec3(S(.21,.79,u),S(.14,.54,u),S(.21+delay,.75+delay,u));
+    // When the brows lift in surprise, part the lips just after them.
+    // In a smile the corners lead instead. Unwind the jaw first on release.
+    float surprise=S(.24,.46,nextPose.y)*S(.58,.3,nextPose.x);
+    float delay=nextPose.z>current.z?mix(.07,-.038,surprise):-.04;
+    float pull=S(-.06,.36,nextPose.x-current.x);
+    vec3 ease=vec3(S(.21-.042*pull,.8-.09*pull,u),
+                   S(.14-.05*surprise,.54-.056*surprise,u),S(.21+delay,.75+delay,u));
     vec3 pose=mix(current,nextPose,ease);
     // A brief brow accent settles before the mouth. Let an open jaw
     // relax a little while the smile is held.

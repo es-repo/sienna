@@ -147,8 +147,13 @@ vec3 autoExpression(float t,float seed,vec3 initial){
     float key=floor(beat),u=fract(beat);
     vec3 current=key<.5?initial:faceTarget(key,seed);
     vec3 nextPose=faceTarget(key+1.,seed);
-    float delay=nextPose.z>current.z?.07:-.04;
-    vec3 ease=vec3(S(.21,.79,u),S(.14,.54,u),S(.21+delay,.75+delay,u));
+    // When the brows lift in surprise, part the lips just after them.
+    // In a smile the corners lead instead. Unwind the jaw first on release.
+    float surprise=S(.24,.46,nextPose.y)*S(.58,.3,nextPose.x);
+    float delay=nextPose.z>current.z?mix(.07,-.038,surprise):-.04;
+    float pull=S(-.06,.36,nextPose.x-current.x);
+    vec3 ease=vec3(S(.21-.042*pull,.8-.09*pull,u),
+                   S(.14-.05*surprise,.54-.056*surprise,u),S(.21+delay,.75+delay,u));
     vec3 pose=mix(current,nextPose,ease);
     // A brief brow accent settles before the mouth. Let an open jaw
     // relax a little while the smile is held.
@@ -255,8 +260,9 @@ vec2 poseHead(float t){
     headY=cr*down-sr*right;
     headZ=vec3(sy*cn,sn,cy*cn);
     float phase=mod(t,22.8);
-    blink=blinkAt(phase-2.12)+blinkAt(phase-6.21)+blinkAt(phase-9.34)
-         +blinkAt(phase-9.86)+blinkAt(phase-15.2)+blinkAt(phase-19.68);
+    // A rapid double blink, then a longer, softer closure.
+    blink=blinkAt(phase-2.12)+blinkAt(1.11*(phase-6.21))+blinkAt(1.22*(phase-9.34))
+         +blinkAt(1.34*(phase-9.86))+blinkAt(.88*(phase-15.2))+blinkAt(1.06*(phase-19.68));
     return vec2(.009*sin(2.21*t),.006*sin(1.77*t));
 }
 void camera(){
@@ -376,17 +382,29 @@ vec4 section(float y){
 
 float vault(vec3 p){
     vec3 q=p-vec3(0,183.,-14.);
-    // The occiput turns under behind the ear, above the nape.
-    q.z+=7.1*bell((q.y-39.)/52.);
-    q.z+=3.1*bell((q.y+42.)/51.);
-    return ell(q,vec3(102.,127.,122.5));
+    // The parietal eminences sit above and behind the ears. Flatten
+    // the vertex a little and turn the occiput in toward the nape.
+    float high=S(184.,73.,p.y);
+    float parietal=G((p.y-161.)/65.,(p.z+48.)/76.);
+    q.z+=5.1*bell((q.y-26.)/51.)+3.3*bell((q.y+42.)/56.);
+    q.z-=4.3*S(209.,274.,p.y);
+    float width=101.+4.3*parietal+5.1*high;
+    return ell(q,vec3(width,127.,122.5+5.7*high));
 }
 
 // Brow position drives both the ridge in the skin and the hairs.
-float browShift(float x){
+float browShift(float px){
+    float x=abs(px);
     float u=S(16.,83.,x);
     float lift=eyeSize*(5.1+2.5*bell((x-50.)/25.));
-    return -lift+browDown*(10.6-9.4*u)-browUp*(11.3+4.1*bell((x-44.)/23.)-5.8*u);
+    // One arch leads slightly during the lift. Both settle at full travel.
+    float lead=3.3*browUp*(1.-browUp)*clamp(px/41.,-1.,1.);
+    return lead-lift+browDown*(10.6-9.4*u)-browUp*(11.3+4.1*bell((x-44.)/23.)-5.8*u);
+}
+// The cheek on the higher lip corner engages first. Use the same lift
+// from the smile fold to the eyelid, including its fine creases.
+float cheekDrive(float px){
+    return cheekLift-.22*clamp(px/44.,-1.,1.)*lipPull*(1.-lipPull);
 }
 float browGather(float x){return 5.3*browDown*S(59.,17.,x);}
 float forehead(vec2 p){
@@ -397,9 +415,16 @@ float forehead(vec2 p){
     float folds=bell((arc-172.+3.*browUp)/1.57)*bell((p.x-2.)/51.);
     folds+=.77*bell((arc-162.+2.2*browUp-.53*sin(.112*p.x))/1.73)*bell((p.x+4.)/47.);
     folds+=.35*bell((arc-153.4+1.5*browUp+.64*sin(.09*p.x))/1.94)*bell(x/39.);
-    float vertical=G((x-7.4+.18*(y-205.))/2.85,(y-206.)/11.);
-    return -.326*browUp*(.34+.66*browUp)*folds
-          +browDown*(1.62*G((x-15.)/9.3,(y-216.)/12.)-.61*vertical);
+    float lift=-.326*browUp*(.34+.66*browUp)*folds;
+    if(browDown==0.)return lift;
+    // Inward pull gathers skin at the inner brow. The two furrows
+    // taper above the bridge and a short transverse fold forms below.
+    float v=y-207.-.9*sign(p.x);
+    float u=x-8.9+.21*v+1.25*browDown+.34*sin(.27*v+.4*p.x);
+    float gather=1.98*G((softMax(-p.x,p.x,12.)-14.)/9.4,(y-216.)/12.);
+    float crease=G(u/2.53,v/12.8)*S(0.,4.,x);
+    float root=G((p.x-.75)/11.7,(y-222.3+.0031*x*x-.38*sin(.33*p.x))/2.28);
+    return lift+browDown*(gather-(.48+.55*browDown)*crease-.49*browDown*root);
 }
 // Both lids meet at the canthi. Cheek compression mostly lifts the
 // lower arc, with a smaller movement of the upper lid and lashes.
@@ -413,8 +438,9 @@ vec4 lids(vec2 p){
     float line=243.19-5.79*u-.38*s-.75*bell((u-.054)/.047);
     float upper=line-(5.17+.176*s)*arch*(1.27-.55*u)+.5*bell((u-.09)/.075);
     float lower=line+3.51*arch*(1.08-.07*u)+.51*bell((u-.082)/.07);
-    upper-=(1.-cheekLift)*arch*(1.15-.33*u);
-    lower+=(1.-cheekLift)*arch*(1.77+1.48*u);
+    float cheek=cheekDrive(p.x);
+    upper-=(1.-cheek)*arch*(1.15-.33*u);
+    lower+=(1.-cheek)*arch*(1.77+1.48*u);
     // Widen the opening over the same globe. The canthi remain pinned.
     upper+=arch*(browDown*(2.91-1.02*u)-browUp*(5.21-.44*cheekLift));
     lower+=arch*(1.19*browUp-1.01*browDown);
@@ -455,7 +481,11 @@ float corneaRadius(){return mix(15.5,27.8,eyeSize);}
 float corneaOffset(){return mix(10.43,11.85,eyeSize);}
 // Let the enlarged outer rim turn back into the temple with the face.
 // Remove this depth change again when evaluating the refracted iris.
-float templeDepth(float x){return 10.2*eyeSize*S(61.,86.,abs(x));}
+float templeDepth(float x){
+    // Keep the outer corner behind the canthus at either eye size.
+    // The same slope positions the lashes and the refracted iris.
+    return mix(7.35*S(66.5,78.2,abs(x)),10.2*S(61.,86.,abs(x)),eyeSize);
+}
 float globe(vec2 p){
     float s=sign(p.x);
     vec3 c=eyeCenter(s);
@@ -476,37 +506,49 @@ float orbit(vec2 p,float base){
     float u=l.x,top=l.y-p.y,low=p.y-l.z;
     // Move the support of the orbit with the aperture. The temple rolls
     // back around the outer corner as the eye grows.
-    float along=S(mix(-.093,-.132,eyeSize),mix(.21,.17,eyeSize),u)
+    float along=S(mix(-.13,-.132,eyeSize),mix(.24,.17,eyeSize),u)
                *S(mix(1.24,1.19,eyeSize),mix(.785,.982,eyeSize),u);
-    float corner=eyeSize*(S(.85,1.04,u)+S(.15,-.075,u));
+    float corner=mix(.87,1.,eyeSize)*(S(.81,1.04,u)+S(.15,-.075,u));
     top=mix(top,l.w-p.y-3.4,corner);
     low=mix(low,p.y-l.w-2.6,corner);
     float span=along*S(mix(21.8,19.,eyeSize),mix(-1.9,.5,eyeSize),max(top,low));
     float roll=1.26+1.23*bell((top-1.8)/3.28)+.31*bell((low-1.)/2.2);
     float rim=1.53+1.04*bell((top-1.6)/3.1)+.41*bell((low-1.35)/2.12);
     float z=mix(base,globe(p)+mix(roll,rim,eyeSize),span);
+    float closure=blink*(1.-eyeSize);
+    float lidArc=bell((u-.49)/.39);
     float fold=top-mix(7.6,6.3,eyeSize)-mix(1.2,1.6,eyeSize)*sin(u*mix(3.14,PI,eyeSize))
                     -mix(5.6,9.,eyeSize)*blink;
+    fold=mix(fold,l.w-p.y-7.7-4.1*lidArc,closure);
     float relief=mix(.6*bell((top-4.2)/2.83),.58*bell((top-3.8)/2.85),eyeSize);
-    z+=along*(1.-corner)*(relief-mix(.98,.87,eyeSize)*bell(fold/1.92));
+    z+=along*(1.-corner)*(relief-mix(.98,.87,eyeSize)*bell(fold/(1.92+.5*closure)));
     // The lower lid wraps the globe and is supported by the cheek pad.
     float dx=abs(p.x)-50.;
     float cheek=106.65-.175*dx-.0072*dx*dx+.132*low-(1.-cheekLift)*(1.62+.064*low);
     cheek=mix(cheek,108.-.162*dx-.007*dx*dx+.108*low-2.*(1.-cheekLift),eyeSize);
     float pad=softMax(z,cheek,mix(3.8,4.,eyeSize))
               -(1.-eyeSize)*mix(.13,.44,cheekLift)*bell((low-6.2)/2.6);
-    float support=S(mix(-.1,0.,eyeSize),mix(6.9,8.,eyeSize),low)*S(24.,mix(6.8,9.,eyeSize),low);
-    return mix(z,pad,along*support*mix(1.,S(.996,.68,u),eyeSize));
+    float support=S(mix(-.1,0.,eyeSize),mix(6.9,8.,eyeSize),low)*S(24.,mix(5.8,9.,eyeSize),low);
+    // Taper the under-eye pad before each corner to meet the cheek.
+    float bridge=S(.02,.4,u)*S(1.05,.74,u);
+    z=mix(z,pad,along*support*mix(.28+.72*bridge,S(.996,.68,u),eyeSize));
+    // The medial lid rolls into the nose along an inclined plane.
+    // Broaden the transition below the tear duct, clear of the rim.
+    float medial=106.03+.59*cheekLift-.23*(dx+6.)+.102*(low-8.);
+    float sweep=G((dx+13.)/22.,(low-9.2)/10.25)*S(-1.,8.9,low);
+    sweep*=S(-.16,.09,u)*S(.69,.38,u)*S(270.,259.,p.y);
+    return mix(z,medial,(1.-eyeSize)*sweep);
 }
 // Cut the eyelid opening out of the skin, leaving a rounded margin.
 // The globe is a separate surface, visible only through this opening.
 vec2 socket(vec3 h,float skin){
     float gap=aperture(lids(h.xy),h.y);
     float delta=h.z-globe(h.xy);
-    float margin=gap+.113*delta;
+    // Relax the incision into a shallow crease as the lids meet.
+    float margin=gap+.113*delta-.94*blink*blink;
     margin-=.32*eyeSize*S(76.,80.5,abs(h.x));
     skin=softMax(skin,min(margin,delta+4.5),1.63);
-    float wet=max(.71*delta,-margin-1.3+2.31*blink*blink);
+    float wet=max(.71*delta,-margin-.85+1.91*blink*blink);
     return wet<skin?vec2(wet,6.):vec2(skin,1.);
 }
 
@@ -519,6 +561,7 @@ vec4 lips(vec2 p){
     // the centre and the lower lip is stretched over the canines.
     float asym=p.x/smileWidth;
     float corner=mix(330.26+.38*asym,317.76+1.22*asym,lipPull)+cornerDrop;
+    corner+=2.3*asym*lipPull*(1.-lipPull);
     float bow=1.57*bell((p.x-.69)/7.6)-1.22*bell((x-11.)/8.2);
     float top=mix(310.74+bow+.21*asym,corner,pow(u,2.8));
     float arch=mix(322.79+.69*bell((p.x-1.)/8.2)-.84*bell((x-15.)/10.4)
@@ -546,7 +589,11 @@ vec4 lips(vec2 p){
     // around a wider arc while both ends stay pinned to the corners.
     m.xy-=vec2(1.22,1.4)*laugh*lipPart*mid;
     m.zw+=vec2(lipDrop,.92*lipDrop)*mid;
-    m.zw+=vec2(1.,.81)*laugh*lipDrop*.48*u*u*mid;
+    // Wrap the lower vermilion over the canines as the jaw drops.
+    // The outer margin stays fuller where it turns up into the corner.
+    float stretch=lipDrop*u*u*mid;
+    m.zw+=vec2(.26,.52)*laugh*stretch;
+    m.xy+=vec2(.06,.105)*laugh*stretch;
     return m;
 }
 float mouthRise(vec2 p){
@@ -572,7 +619,11 @@ float mouthRise(vec2 p){
     float crease=1.93*bell((y-m.y)/2.69);
     float resting=(closedTop+closedBottom-crease)*S(1.035,.38,u)-corners;
     float underside=G(x/26.,(y-m.w+5.3)/5.57);
-    return mix(resting,raised,lipPart)+.186*lipDrop*lower*bell(x/22.)+.78*(1.-lipPart)*underside;
+    // Keep the lower lip supported as the cheek stretches sideways.
+    float cushionOpen=.187*G(x/25.,(y-m.z-4.7)/14.);
+    cushionOpen+=.132*G((x-24.)/16.,(y-m.z-3.5)/11.);
+    cushionOpen+=.12*laugh*G((x-34.)/13.,(y-m.z-3.)/8.);
+    return mix(resting,raised,lipPart)+lipDrop*cushionOpen+.78*(1.-lipPart)*underside;
 }
 // Use distance around the dental arch so the incisors, canines and
 // premolars retain their widths as they turn away from the viewer.
@@ -659,7 +710,9 @@ vec2 smile(vec3 h,float skin){
     // The inside of the lower lip rolls down into the vestibule just
     // before the enamel. A flat shelf here leaves a gap in high views.
     float roll=S(1.,8.,jawDrop)*S(3.,13.,depth)*S(32.,12.,x);
+    float curl=S(11.,44.,x)*S(1.,20.,jawDrop);
     float gap=min(h.y-m.y-(.103+.048*side)*depth,m.z-h.y-(.057+.104*side)*depth+.64*roll);
+    gap-=curl*(.38+.11*max(0.,depth));
     // A shallow groove remains when the opening closes. Keep the
     // dental arch stationary behind the moving lips.
     gap-=1.24*S(.27,0.,lipPart);
@@ -684,6 +737,16 @@ vec2 smile(vec3 h,float skin){
 }
 // The bridge blends into an independent tip, alae and columella.
 // Carve the nasal openings from below so their depth reads in profile.
+// Alar bases lift and spread with the upper lip. The septum stays
+// narrower, with a small downward roll at the tip during a full smile.
+// Use this same inverse deformation for cartilage, nostrils and skin.
+vec2 nasalRest(vec2 p){
+    float x=abs(p.x);
+    float strain=(.71*lipPull+.29*cheekLift+.31*laugh)*S(255.,287.,p.y)
+                 *S(313.,298.,p.y)*S(48.,30.,x);
+    float wing=S(4.,20.,x);
+    return p+strain*vec2(-1.31*sign(p.x)*wing,mix(-.53,1.26,wing));
+}
 float noseRise(float x,float y){
     float w=15.97+5.41*bell((y-222.)/25.)+3.28*bell((y-284.)/18.);
     float ridge=(2.91*S(207.,230.,y)+20.54*S(230.,285.,y))*bell(x/w)*S(306.-.006*x*x,277.-.003*x*x,y);
@@ -725,7 +788,7 @@ float fineLines(vec2 p){
     float x=abs(p.x),s=sign(p.x),y=p.y;
     float height=0.;
     if(y>224.&&y<276.&&x>23.&&x<96.){
-        float tension=.26+.64*cheekLift+.10*blink;
+        float tension=.26+.64*cheekDrive(p.x)+.10*blink;
         float dx=x-mix(72.,79.,eyeSize);
         float jitter=.29*sin(.51*x+1.34*s)+.13*sin(1.05*x+.6*s);
         float v=y-238.3+.33*s-1.84*(1.-cheekLift)+jitter;
@@ -763,17 +826,20 @@ float tissue(vec2 p,float base,vec2 mouthPoint){
     v+=1.03*G((p.x-53.)/26.,(y-277.)/27.)-.82*G((p.x+64.)/34.,(y-272.)/32.);
     v+=.74*G((p.x+63.)/22.,(y-199.)/18.);
     // Frontal eminences, brow ridges and the recess of the bony orbit.
-    v+=2.5*G((x-39.)/29.,(y-172.)/35.);
-    v-=4.12*G((x-86.)/22.,(y-217.)/37.);
-    v+=3.83*G((x-70.)/28.,(y-194.)/30.);
-    v-=10.7*G((x-43.)/29.,(y-237.)/21.);
-    float shift=browShift(x);
-    v+=1.68*G((x-43.)/35.,(y-208.+.095*(x-37.))/15.);
-    v+=(1.71+.78*browDown)*G((x+browGather(x)-43.)/35.,(y-208.-shift+.095*(x-37.))/15.);
+    // Blend the paired pads across the midline to avoid a crease
+    // running straight down the middle of the forehead at rest.
+    float pair=softMax(-p.x,p.x,12.);
+    v+=2.5*G((pair-39.)/29.,(y-172.)/35.);
+    v-=4.12*G((pair-86.)/22.,(y-217.)/37.);
+    v+=3.83*G((pair-70.)/28.,(y-194.)/30.);
+    v-=10.7*G((pair-43.)/29.,(y-237.)/21.);
+    float shift=browShift(p.x);
+    v+=1.68*G((pair-43.)/35.,(y-208.+.095*(pair-37.))/15.);
+    v+=(1.71+.78*browDown)*G((pair+browGather(x)-43.)/35.,(y-208.-shift+.095*(pair-37.))/15.);
     if(y>133.&&y<243.&&browUp+browDown>0.)v+=forehead(p);
     // The high point of the cheek sweeps up and back from the malar
     // pad to the lateral orbital rim. Its slope changes below the arch.
-    float rest=1.-cheekLift;
+    float rest=1.-cheekDrive(p.x);
     float ridge=y-273.45-5.4*rest+.31*(x-54.)+.0034*sq(x-54.)+1.17*S(11.,59.,p.x);
     float hollow=y-314.+.58*(x-55.);
     v+=(9.57-3.07*rest)*G((x-52.-2.*rest)/27.,ridge/(26.9+3.*rest));
@@ -795,9 +861,14 @@ float tissue(vec2 p,float base,vec2 mouthPoint){
     v+=9.46*G(x/41.,(y-374.9)/22.95)+.94*G((x-16.)/17.,(y-375.)/18.);
     v-=(2.53+.81*lipPart)*G(x/29.,(y-359.7+2.64*(1.-lipPart)+.0047*x*x)/10.98);
     if(y>mix(192.,182.,eyeSize)&&y<mix(270.,284.,eyeSize)&&x<mix(91.,94.,eyeSize))v=orbit(p,v);
-    if(y>198.&&y<328.&&x<55.)v+=noseRise(x,y);
+    if(y>198.&&y<328.&&x<55.){
+        vec2 nose=nasalRest(vec2(x,y));
+        v+=noseRise(nose.x,nose.y);
+    }
     v-=.193*fineLines(p);
-    if(mouthPoint.y>300.&&mouthPoint.y<390.&&x<62.)v+=mouthRise(mouthPoint);
+    // Fade residual lip relief onto the chin, even at full jaw excursion.
+    if(mouthPoint.y>298.&&mouthPoint.y<403.&&x<62.)
+        v+=mouthRise(mouthPoint)*S(298.,308.,mouthPoint.y)*S(403.,380.,mouthPoint.y)*S(62.,56.,x);
     return v;
 }
 // The underside runs from a rounded corner below the ear to the chin.
@@ -819,7 +890,7 @@ vec3 jawPoint(vec3 p){
     vec2 joint=vec2(259.,13.);
     // As the mouth opens wide the joint also glides forward, keeping
     // the chin under the lip and the lower incisors inside it.
-    p.z-=.24*laugh*jawDrop*weight;
+    p.z-=(.36+.23*laugh)*jawDrop*weight;
     p.yz=joint+turn(p.yz-joint,(.0101-.00165*laugh)*jawDrop*weight);
     return p;
 }
@@ -833,7 +904,12 @@ float head(vec3 samplePoint){
     float arch=1.04*G((p.z-55.)/35.,(y-265.-.068*(p.z-55.))/19.);
     float hollow=1.18*G((p.z-66.)/32.,(y-298.-.23*(p.z-63.))/24.);
     // The masseter wraps the jaw angle in front of the earlobe.
-    float masseter=1.24*G((p.z-27.-.18*(y-317.))/30.,(y-315.)/30.);
+    // The masseter lengthens over the moving ramus. The softer tissue
+    // just ahead of it draws in as the mandible descends.
+    float gape=sat(jawDrop/23.2);
+    float masseter=(1.24-.86*gape)*G((p.z-27.-.18*(y-317.)-3.*gape)/30.,
+                                      (y-315.-3.*gape)/(30.+5.*gape));
+    hollow*=1.+.64*gape;
     k.x+=(arch-hollow+masseter)*side;
     float a=p.x/k.x, z=p.z-k.y;
     float rel=0.;
@@ -854,7 +930,7 @@ float head(vec3 samplePoint){
         float joined=softMin(d,cranium,11.+10.*bell((y-98.)/43.));
         d=mix(cranium,joined,S(62.,139.,y));
     }
-    if(p.z>88.&&y>253.&&y<332.&&abs(p.x)<56.)d=cartilage(p,d);
+    if(p.z>88.&&y>253.&&y<332.&&abs(p.x)<56.)d=cartilage(vec3(nasalRest(p.xy),p.z),d);
     // Leave room under the bowl of the ear so the temple never
     // closes off the entrance to the canal.
     if(abs(p.x)>73.&&abs(p.z)<46.)
@@ -897,26 +973,36 @@ float torso(vec3 p,vec3 h,out float cloth){
     // The nape and the throat follow separate curves in the sagittal
     // plane. Carry the paired neck muscles from below the ears toward
     // the notch between the collarbones.
-    float r=54.2+9.6*bell((y-294.)/57.)+9.8*S(382.,475.,y);
-    float front=31.+4.7*bell((y-359.)/34.)+11.4*S(399.,476.,y);
-    float back=-84.8-6.9*bell((y-283.)/38.)-23.1*S(342.,484.,y);
+    float r=54.6+12.7*bell((y-298.)/58.)+9.4*S(382.,475.,y);
+    float front=31.+5.2*bell((y-359.)/35.)+11.4*S(399.,476.,y);
+    float back=-85.2-9.7*bell((y-282.)/44.)-22.9*S(342.,484.,y);
     vec2 column=vec2(u,h.z-.5*(front+back));
     float wide=(3.8*bell((y-281.)/53.)+21.*S(365.,465.,y))*S(25.,-48.,column.y);
     float n=(length(vec2(column.x/(r+wide),column.y*2./(front-back)))-1.)*r;
-    float muscle=5.5*G((sqrt(u*u+40.)-(65.-.31*(y-320.)))/12.7,(y-386.)/80.);
-    float larynx=2.9*G(u/18.,(y-414.)/33.);
-    n-=(muscle+larynx)*S(-23.,16.,column.y);
+    // The sternocleidomastoid wraps from behind the ear to the
+    // sternum. Its two lower heads straddle a shallow triangular fossa.
+    if(y<520.){
+        float turnHead=clamp(12.*headZ.x+7.*headX.y,-1.,1.)*u/r;
+        float sweep=65.-.29*(y-320.)+1.6*turnHead;
+        float sternum=G((x-sweep)/13.8,(y-382.)/88.);
+        float lateral=G((x-sweep-15.)/12.,(y-437.)/49.);
+        float tension=6.2+.96*turnHead+.52*breath.y+.54*laugh;
+        float muscle=tension*sternum+2.6*lateral;
+        float throat=G(u/15.,(y-413.+.27*jawDrop)/23.);
+        n-=(muscle+(2.8+.6*laugh)*throat)*S(-26.,16.,column.y)*S(520.,485.,y);
+    }
     // Posterior muscles rise toward the back of the skull, with a
     // shallow groove between them along the cervical spine.
-    float tendon=G((x-34.-.12*(y-355.))/22.,(y-362.)/89.);
-    n-=(4.7*tendon-1.8*bell(u/14.))*S(-18.,-60.,column.y);
+    float tendon=G((x-33.-.115*(y-355.))/22.,(y-364.)/89.);
+    n-=(5.6*tendon-2.35*bell(u/13.))*S(-18.,-60.,column.y);
     n=softMax(n,207.-y,38.);
     if(y<345.)return n;
     float ax=sqrt(u*u+52.);
     float top=410.+.32*x+.00039*x*x-7.*bell((x-155.)/51.)-.013*u;
-    float collar=500.-.196*ax-.014*u+4.6*sin(.046*ax-.38)-4.8*bell((ax-158.)/31.);
-    float line=4.9*G((y-collar)/12.5,(ax-81.)/85.)-9.*G(u/17.,(y-495.)/19.)-5.2*G((y-collar+17.)/16.,(ax-73.)/54.);
-    line+=2.7*G((y-collar-21.)/37.,(ax-65.)/69.);
+    float collar=499.-.196*ax-.014*u+4.8*sin(.044*ax-.38)-4.3*bell((ax-158.)/31.);
+    float line=5.3*G((y-collar)/10.8,(ax-84.)/95.)-9.8*G(u/16.,(y-495.)/19.)
+             -6.45*G((y-collar+16.)/15.,(ax-77.)/59.);
+    line+=2.9*G((y-collar-21.)/34.,(ax-65.)/71.);
     float chest=S(0.,56.,p.z);
     // The sloping spine and medial edge of each scapula sit under
     // the trapezius. Fade their relief before reaching the chest.
@@ -928,12 +1014,13 @@ float torso(vec3 p,vec3 h,out float cloth){
         scapula+=3.65*G((ax-113.)/57.,spine/15.);
         scapula-=2.8*G((blade+39.)/13.,(y-535.)/55.);
         scapula+=5.1*G((ax-36.)/26.,(y-519.)/117.)-3.1*bell(u/17.);
-        scapula-=7.*S(584.,743.,y);
+        scapula-=12.*S(570.,784.,y);
         scapula*=S(-23.,-72.,p.z);
     }
     float z=p.z+17.-line*chest+.009*u+scapula;
-    float width=165.5-32.*S(517.,717.,y);
-    float section=length(vec2(u/width,z/103.))-1.;
+    float waist=S(649.,844.,y);
+    float width=165.5-29.5*S(517.,718.,y)-15.*waist;
+    float section=length(vec2(u/width,z/(103.-4.*waist)))-1.;
     float cap=length(vec2(min(0.,y-top-118.)/118.,z/100.))-1.;
     float ribs=softMax(106.*section,105.*cap,38.);
     float body=softMin(n,ribs,mix(53.+10.*S(0.,-65.,p.z),12.,S(472.,561.,y)));
@@ -942,15 +1029,17 @@ float torso(vec3 p,vec3 h,out float cloth){
         // Fullness builds lower down, with a shorter underside. Fabric
         // tension bridges the centre and carries round to the rib cage.
         float g=neckline(p);
-        float support=S(55.,-21.,g);
-        float center=sqrt(u*u+sq(25.+38.*support));
-        float height=y-653.-.012*u;
+        float support=S(55.,-24.,g);
+        float center=sqrt(u*u+sq(23.+27.*support));
+        float height=y-650.-.014*u;
         float rise=S(517.,661.,y);
-        float forward=27.+35.8*rise-.031*x;
-        float depth=87.+4.*rise;
-        float tall=mix(141.,95.,S(-12.,53.,height));
-        float bust=ell(vec3(center-84.,height,p.z-forward),vec3(77.,tall,depth));
-        body=softMin(body,bust,41.);
+        float forward=27.+32.8*rise-.021*x;
+        float depth=87.+3.3*rise;
+        float tall=mix(140.,101.,S(-12.,53.,height));
+        float bust=ell(vec3(center-82.5,height,p.z-forward),vec3(72.5,tall,depth));
+        // Keep the fabric bridge broad at the sternum. At the side seam
+        // a tighter blend leaves clearance for the resting upper arm.
+        body=softMin(body,bust,42.-10.*S(102.,151.,ax));
         // Turn the fabric over the neckline, with a rounded top cord
         // and a shallow channel where the binding meets the bodice.
         cloth=S(1.35,.33,g);
@@ -966,31 +1055,34 @@ float torso(vec3 p,vec3 h,out float cloth){
     // slightly away from the ribs before returning towards the elbow.
     if(ax<66.||y<392.)return body;
     float height=y+.014*u;
-    float fall=S(477.,706.,height);
-    float axis=187.8+8.4*S(497.,622.,height)-5.1*S(594.,796.,height);
+    float fall=S(486.,788.,height);
+    float axis=187.8+9.*S(508.,628.,height)-10.4*S(605.,872.,height);
     float dx=abs(u)-axis;
-    float dz=p.z+12.6+19.2*fall-.017*u;
+    float dz=p.z+13.4+27.*fall-.017*u;
     float lateral=S(-33.,44.,dx);
     float posterior=S(20.,-31.,dz);
     // Stagger the deltoid insertion, triceps and biceps round the bone.
-    float deltoid=bell((height-489.-25.*lateral-6.*posterior)/83.);
-    float belly=bell((height-637.+26.*posterior)/77.);
-    float elbow=S(629.,760.,height);
-    float breadth=36.25+16.1*deltoid+(2.45+1.8*posterior)*belly-2.5*S(677.,782.,height);
-    float depth=39.4+16.6*deltoid+10.3*belly-4.35*elbow;
+    float deltoid=bell((height-486.-29.*lateral-7.*posterior)/82.);
+    float belly=bell((height-664.+26.*posterior)/83.);
+    float elbow=S(688.,842.,height);
+    float breadth=36.15+16.1*deltoid+(2.05+1.55*posterior)*belly-3.35*elbow;
+    // The outer edge of the deltoid ends above the long arm muscles.
+    // Its insertion makes a shallow change of direction in silhouette.
+    breadth+=lateral*(3.1*bell((height-534.)/53.)-1.35*bell((height-598.)/32.));
+    float depth=39.4+15.7*deltoid+9.1*belly-4.35*elbow;
     float limb=ell(vec3(dx,softMin(0.,height-544.,35.),dz),vec3(breadth,80.,depth));
 
     // Carry the long head of the triceps down the inside of the
     // posterior arm. The lateral head fans outward under the deltoid.
     if(posterior>0.){
-        float longHead=G((dx+12.-.13*(height-625.))/23.,(height-634.)/77.);
-        float sideHead=G((dx-21.+.19*(height-612.))/22.,(height-610.)/64.);
-        float interval=G((dx-3.+.155*(height-612.))/12.,(height-606.)/64.);
-        limb-=posterior*(4.9*longHead+4.1*sideHead-1.25*interval);
+        float longHead=G((dx+12.-.11*(height-641.))/23.,(height-652.)/91.);
+        float sideHead=G((dx-21.+.16*(height-620.))/22.,(height-625.)/79.);
+        float interval=G((dx-3.+.136*(height-612.))/12.,(height-614.)/71.);
+        limb-=posterior*(5.9*longHead+5.1*sideHead-1.92*interval);
     }
     if(dz>14.){
-        float biceps=G((dx+1.-.18*(height-626.))/23.,(height-630.)/66.);
-        limb-=2.65*biceps*S(14.,45.,dz);
+        float biceps=G((dx+1.-.13*(height-640.))/23.,(height-654.)/74.);
+        limb-=3.72*biceps*S(14.,45.,dz);
     }
     float rear=S(15.,-55.,p.z);
     float join=mix(23.,2.9,S(519.,568.+13.*rear,height));
@@ -1019,17 +1111,20 @@ float torso(vec3 p,vec3 h,out float cloth){
     // The deltopectoral groove and the posterior axillary fold
     // meet the upper arm at different heights and angles.
     if(p.z>0.){
-        float path=ax-159.+.35*(height-488.);
-        float groove=G(path/15.,(height-512.)/36.);
-        float anterior=G((path-28.)/21.,(height-505.)/35.);
-        shoulder+=(2.5*groove-1.9*anterior)*S(0.,36.,p.z);
+        // The groove runs down and inward from the clavicle. The
+        // pectoral fold then turns out to insert behind the deltoid.
+        float path=ax-158.+.39*(height-488.);
+        float groove=G(path/14.,(height-504.)/31.);
+        float anterior=G((path-28.)/22.,(height-518.)/40.);
+        float fold=G((ax-142.-.51*(height-537.))/11.,(height-541.)/25.);
+        shoulder+=(3.45*groove-2.3*anterior+3.2*fold)*S(0.,36.,p.z);
     }
     if(rear>0.){
         float fold=G((ax-119.-.49*(height-503.))/18.,(height-538.)/46.);
         float border=G((height-534.-.92*dx)/17.,(dx+4.)/37.);
         float teres=G((ax-118.+.32*(height-549.))/21.,(height-531.)/40.);
         float ridge=G((ax-157.)/41.,(height-488.+.44*(ax-142.))/14.);
-        shoulder+=rear*(3.65*fold+1.42*border-3.55*teres-1.5*ridge);
+        shoulder+=rear*(3.2*fold+1.45*border-4.1*teres-1.3*ridge);
     }
     // The anterior and posterior margins of the deltoid converge
     // toward the outside of the arm, above the biceps and triceps.
@@ -1081,8 +1176,13 @@ float auricle(vec3 p){
     // continues below the tapering cartilage and carries both hoops.
     float tragus=ell(vec3(x+13.4,v-5.25-.24*(x+14.),e.z-3.1),vec3(7.2,8.25,7.36));
     ear=softMin(ear,tragus,4.45);
-    float lobe=ell(e-vec3(-7.45,32.19,6.48),vec3(11.68,13.44,7.18));
-    ear=softMin(ear,lobe,7.65);
+    // Taper the soft lobe into the lower helix and preserve the
+    // thickness around the two piercing points.
+    vec3 pad=e-vec3(-7.,30.1,5.72);
+    pad.x+=.19*pad.y;
+    pad.z-=.114*pad.y;
+    float lobe=ell(pad,vec3(11.19,14.74,6.14));
+    ear=softMin(ear,lobe,8.65);
     return ear*.7;
 }
 // A silver chain lies on the offset surface of the torso. The second
@@ -1169,7 +1269,11 @@ float jewelry(vec3 p){
 }
 float scalp(vec3 p){
     float side=S(49.,97.,abs(p.x))*S(65.,154.,p.y);
-    return ell(p-vec3(0,181,-5.+14.*side),vec3(111.65+1.47*side,139,141));
+    // Give the combed hair clearance over the parietal ridge without
+    // advancing the roots at the temple or in front of the ear.
+    float rear=S(6.,-78.,p.z);
+    return ell(p-vec3(0,181,-5.+(14.-9.*rear)*side),
+               vec3(111.65+1.47*side+2.4*rear,139,141));
 }
 // The forehead is defined in elevation, the temporal hairline in
 // depth. Join the two above the brow, then turn down in front of the ear.
@@ -1280,7 +1384,8 @@ vec2 scene(vec3 p,float limit){
         q=torsoPoint(p,h);
         neck=torso(q,q-vec3(pivot.x,2.,0.),cloth);
     }
-    float blend=12.+15.*S(24.,-25.,h.z)*bell((h.y-287.)/72.);
+    float blend=12.+24.*S(24.,-27.,h.z)*bell((h.y-291.)/76.);
+    blend+=12.*G((x-64.)/26.,(h.y-340.)/53.)*S(49.,1.,h.z);
     blend+=36.*G(h.x/44.,(h.z-38.)/32.);
     // Values between 1 and 2 carry the skin blend over the jaw joint.
     float bodyWeight=S(-blend,blend,a-neck);
@@ -1608,7 +1713,7 @@ float browY(float u,float side){
 }
 float brow(vec2 p,float side){
     float x=abs(p.x);
-    p.y-=browShift(x);
+    p.y-=browShift(p.x);
     x+=browGather(x);
     float u=(x-19.47)/62.5;
     if(u<-.12||u>1.09||p.y<185.||p.y>232.)return 0.;
@@ -1643,11 +1748,13 @@ vec3 eyeMakeup(vec3 c,vec2 p,vec4 lid){
     float x=abs(p.x),side=sign(p.x);
     float y=p.y, u=lid.x, h=lid.y-y;
     // Smoke towards the temple, a bronze inner lid, pencil in the lash line.
-    float lifted=y-.42*browShift(x);
+    float lifted=y-.42*browShift(p.x);
     lifted+=eyeSize*(7.-5.*blink);
     float sweep=G((x-65.)/24.,(lifted-235.+.36*(x-61.))/11.);
     float orbit=G((x-51.)/30.,(lifted-232.+.1*(x-46.))/16.);
-    float fold=bell((h-8.45-5.6*blink-.63*sin(u*6.3))/1.41)*S(.01,.28,u)*S(1.08,.8,u);
+    float closure=blink*(1.-eyeSize);
+    float crease=mix(h-8.45-5.6*blink-.63*sin(u*6.3),lid.w-y-7.7-4.1*bell((u-.49)/.39),closure);
+    float fold=bell(crease/(1.41+.56*closure))*S(.01,.28,u)*S(1.08,.8,u);
     float lower=G((x-53.)/24.,(y-lid.z-1.8)/3.1);
     c*=1.-vec3(.372,.487,.483)*max(sweep,.94*orbit);
     c*=1.-vec3(.44,.47,.45)*fold;
@@ -1788,7 +1895,7 @@ vec3 eyes(vec3 c,vec3 p){
     c*=1.-.056*crease;
     // A short curved crease forms under the outer half of the lifted lid.
     float line=y-lid.z-5.3+12.*sq(u-.59)+.18*grain(.53*p.xy);
-    float fold=cheekLift*bell((u-.639)/.305);
+    float fold=cheekDrive(p.x)*bell((u-.639)/.305);
     c*=1.-.114*fold*bell(line/.87);
     c+=vec3(.043,.022,.018)*fold*bell((line+1.18)/1.27);
     // Confine wet-line highlights to the lid, clear of the nose bridge.
@@ -2100,6 +2207,24 @@ vec2 dermisUV(vec3 p,float id){
     if(id==1.){
         // Wrap the pores around the temple and jaw. A planar projection
         // stretches them into streaks when the face is seen in profile.
+        // Carry the skin detail with the brow and alar wings.
+        if(p.z>41.&&p.y>132.&&p.y<246.){
+            float x=abs(p.x);
+            float tension=S(132.,214.,p.y)*S(246.,213.,p.y)*S(92.,68.,x)*S(41.,85.,p.z);
+            p.y-=.76*browShift(p.x)*tension;
+            p.x+=.83*sign(p.x)*browGather(x)*S(0.,17.,x)*tension;
+        }
+        // Map freckles, pores and pigment back through the same moving
+        // pad. The skin travels up and outward, pinned at the temple.
+        if(p.z>24.&&p.y>244.&&p.y<353.){
+            float x=abs(p.x);
+            float pad=S(13.,45.,x)*S(97.,69.,x)*S(24.,64.,p.z)
+                     *S(244.,270.,p.y)*S(353.,306.,p.y);
+            float pull=lipPull*pad*S(260.,319.,p.y);
+            p.y+=3.65*cheekDrive(p.x)*pad+4.4*pull;
+            p.x-=sign(p.x)*(1.2*cheekDrive(p.x)*pad+3.2*pull);
+        }
+        if(p.z>82.&&p.y>255.&&p.y<313.)p.xy=nasalRest(p.xy);
         float side=S(56.,97.,abs(p.x));
         float u=p.x*(1.+.000023*p.x*p.x);
         if(side>0.)u=mix(u,119.*atan(p.x,p.z-5.),side);
@@ -2194,9 +2319,8 @@ vec3 skinTone(vec3 p, vec2 uv,float id){
             float arc=y-276.-4.3*(1.-cheekLift)+.23*max(0.,x-50.)+.97*sign(p.x);
             float mask=G((x-55.)/32.,arc/15.7)+.8*G(x/22.,(y-269.)/10.1);
             mask*=S(249.,260.,y)*S(313.,289.,y)*S(23.,53.,p.z);
-            vec2 skin=uv+vec2(0.,cheekLift*3.7*S(12.,44.,x));
-            float field=.92+.27*grain(skin*.079);
-            float spots=sunSpots(skin,6.63,.71)+.56*sunSpots(skin+27.51,4.04,.44);
+            float field=.92+.27*grain(uv*.079);
+            float spots=sunSpots(uv,6.63,.71)+.56*sunSpots(uv+27.51,4.04,.44);
             pigment*=1.-vec3(.44,.59,.65)*min(.86,field*mask*spots);
         }
         pigment*=1.+vec3(.029,.034,.031)*grain(uv*.059)*cheekArea;
@@ -2297,6 +2421,11 @@ vec3 enamelColor(vec3 p,vec3 n){
     float glancing=1.-sat(headEye.z);
     float margin=min(high,low)-.158*depth;
     shade*=1.-glancing*(.224+.17*S(6.,.1,margin));
+    // The backs of the incisors and the lateral teeth receive
+    // little direct light, even when the jaw opens fully.
+    shade*=1.-.62*S(1.,17.,jawDrop)*S(7.,15.,depth);
+    shade*=1.-S(14.,33.,arc)*(.45*S(0.,1.,glancing)+.19*laugh);
+    shade*=1.-.17*laugh*S(22.,6.,margin)*S(.24,.8,glancing);
     shade*=.74+.26*sat(dot(n,normalize(vec3(.17,-.25,1.))));
     float canine=bell((arc-25.8)/7.);
     float cool=S(-3.4,.38,v+.26*grain(p.xy*.62));
@@ -2315,6 +2444,7 @@ vec3 enamelColor(vec3 p,vec3 n){
     return mix(vec3(.167,.051,.055),color,S(.061,.42,shade)*exposure);
 }
 vec3 nasal(vec3 c,vec3 h){
+    h.xy=nasalRest(h.xy);
     float x=abs(h.x),y=h.y;
     float nostril=S(2.44,-.19,naris(h))*S(292.9,295.1,y);
     float groove=G((x-27.6+.047*sq(y-290.))/2.5,(y-291.)/7.7);

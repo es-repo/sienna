@@ -186,6 +186,13 @@ for(const [angle,side] of [[profile,0],[opposite,1]]){
     const incisors=Math.min(...[326,328,330].map(edge));
     assert(incisors-upperLip>=7&&incisors-upperLip<=12,'Upper lip over the incisors');
     assert(incisors-lowerLip>=4&&incisors-lowerLip<=10,'Lower lip in front of the teeth');
+    // Follow the descending lip as the mandible opens into a laugh.
+    for(const amount of [1.25,1.5,1.75,2]){
+        const lip=y=>outline(angle,y,1,amount)[side];
+        const enamel=Math.min(...[326,328,330].map(lip));
+        const bottom=Math.min(...[341,345,349,353,357,361,365,369].map(lip));
+        assert(enamel-bottom>=2&&enamel-bottom<=8,'Lower lip ahead of enamel at '+amount);
+    }
     // Screen distances measured in a 400 x 600 view. Require space
     // between the chin and both lip peaks without pushing the lips too far out.
     assert(chin-lowerLip>=6&&chin-lowerLip<=12,'Lower lip projects beyond chin');
@@ -341,6 +348,29 @@ for(const brows of [-1,0,1]){
 }
 console.log('Brow shape, lid response and independent smile OK');
 
+// The skin between the brows stays smooth across the midline. A
+// frown should gather on both sides, without splitting down the nose.
+for(const brows of [0,-1]){
+    const row=expressionRow(209,0,0,2,brows);
+    assert(Math.abs(row[199*4]-row[200*4])<7,'Continuous forehead midline');
+    for(const side of [-1,1]){
+        const slope=Math.abs(row[(200+side*10)*4]-row[(200+side*6)*4]);
+        assert(brows===0?slope<12:slope>32,'Inner brow response on side '+side);
+    }
+}
+// Track each alar rim by its steepest lateral normal during a smile.
+for(const side of [-1,1]){
+    const rim=[0,1,2].map(smile=>{
+        const row=expressionRow(290,smile,0,2);
+        let best=22;
+        for(let x=23;x<=33;x++)
+            if(side*(row[(200+side*x)*4]-row[(200+side*best)*4])>0)best=x;
+        return best;
+    });
+    assert(rim[0]<rim[1]&&rim[1]<rim[2]&&rim[2]-rim[0]<=4,'Nasal flare on side '+side);
+}
+console.log('Forehead continuity, frown and smile-driven nostril motion OK');
+
 // In profile the chest moves toward the front edge of the image.
 // Measure the silhouette, independently of pore detail and moving shadows.
 for(const [angle,side] of [[profile,0],[opposite,1]]){
@@ -456,6 +486,19 @@ console.log('Shoulder slope and upper arm separation OK');
 
 const scan=(y,opts,live=false)=>renderSegment(instance.exports,400,600,400*y,400,
     {mode:0,yaw:front,pitch:0,zoom:1,smile:1,...opts},live);
+// Look for exposed scalp behind either temple when the skull tilts.
+// Hair catches cool highlights, so test for warm skin instead of brightness.
+for(const pitch of [-.42,0,.36])for(const yaw of [Math.PI,2.6,-2.6]){
+    for(const y of [124,150,180]){
+        const row=scan(y,{yaw,pitch,smile:.6});
+        for(let x=116;x<=284;x++){
+            const i=4*x;
+            assert(row[i]-row[i+2]<=27,'Scalp visible at '+[yaw,pitch,x,y]);
+        }
+    }
+}
+console.log('Hair coverage above the ears and across the back of the head OK');
+
 // Reframing moves the entire subject, preserving the environment.
 for(const zoom of [1,2,4,5]){
     for(const [dx,dy] of [[26,-18],[-26,18]]){

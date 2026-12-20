@@ -120,8 +120,13 @@ vec3 autoExpression(float t,float seed,vec3 initial){
     float key=floor(beat),u=fract(beat);
     vec3 current=key<.5?initial:faceTarget(key,seed);
     vec3 nextPose=faceTarget(key+1.,seed);
-    float delay=nextPose.z>current.z?.07:-.04;
-    vec3 ease=vec3(S(.21,.79,u),S(.14,.54,u),S(.21+delay,.75+delay,u));
+    // When the brows lift in surprise, part the lips just after them.
+    // In a smile the corners lead instead. Unwind the jaw first on release.
+    float surprise=S(.24,.46,nextPose.y)*S(.58,.3,nextPose.x);
+    float delay=nextPose.z>current.z?mix(.07,-.038,surprise):-.04;
+    float pull=S(-.06,.36,nextPose.x-current.x);
+    vec3 ease=vec3(S(.21-.042*pull,.8-.09*pull,u),
+                   S(.14-.05*surprise,.54-.056*surprise,u),S(.21+delay,.75+delay,u));
     vec3 pose=mix(current,nextPose,ease);
     // A brief brow accent settles before the mouth. Let an open jaw
     // relax a little while the smile is held.
@@ -228,8 +233,9 @@ vec2 poseHead(float t){
     headY=cr*down-sr*right;
     headZ=vec3(sy*cn,sn,cy*cn);
     float phase=mod(t,22.8);
-    blink=blinkAt(phase-2.12)+blinkAt(phase-6.21)+blinkAt(phase-9.34)
-         +blinkAt(phase-9.86)+blinkAt(phase-15.2)+blinkAt(phase-19.68);
+    // A rapid double blink, then a longer, softer closure.
+    blink=blinkAt(phase-2.12)+blinkAt(1.11*(phase-6.21))+blinkAt(1.22*(phase-9.34))
+         +blinkAt(1.34*(phase-9.86))+blinkAt(.88*(phase-15.2))+blinkAt(1.06*(phase-19.68));
     return vec2(.009*sin(2.21*t),.006*sin(1.77*t));
 }
 void camera(){

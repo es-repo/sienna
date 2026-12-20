@@ -3,6 +3,24 @@ vec2 dermisUV(vec3 p,float id){
     if(id==1.){
         // Wrap the pores around the temple and jaw. A planar projection
         // stretches them into streaks when the face is seen in profile.
+        // Carry the skin detail with the brow and alar wings.
+        if(p.z>41.&&p.y>132.&&p.y<246.){
+            float x=abs(p.x);
+            float tension=S(132.,214.,p.y)*S(246.,213.,p.y)*S(92.,68.,x)*S(41.,85.,p.z);
+            p.y-=.76*browShift(p.x)*tension;
+            p.x+=.83*sign(p.x)*browGather(x)*S(0.,17.,x)*tension;
+        }
+        // Map freckles, pores and pigment back through the same moving
+        // pad. The skin travels up and outward, pinned at the temple.
+        if(p.z>24.&&p.y>244.&&p.y<353.){
+            float x=abs(p.x);
+            float pad=S(13.,45.,x)*S(97.,69.,x)*S(24.,64.,p.z)
+                     *S(244.,270.,p.y)*S(353.,306.,p.y);
+            float pull=lipPull*pad*S(260.,319.,p.y);
+            p.y+=3.65*cheekDrive(p.x)*pad+4.4*pull;
+            p.x-=sign(p.x)*(1.2*cheekDrive(p.x)*pad+3.2*pull);
+        }
+        if(p.z>82.&&p.y>255.&&p.y<313.)p.xy=nasalRest(p.xy);
         float side=S(56.,97.,abs(p.x));
         float u=p.x*(1.+.000023*p.x*p.x);
         if(side>0.)u=mix(u,119.*atan(p.x,p.z-5.),side);
@@ -97,9 +115,8 @@ vec3 skinTone(vec3 p, vec2 uv,float id){
             float arc=y-276.-4.3*(1.-cheekLift)+.23*max(0.,x-50.)+.97*sign(p.x);
             float mask=G((x-55.)/32.,arc/15.7)+.8*G(x/22.,(y-269.)/10.1);
             mask*=S(249.,260.,y)*S(313.,289.,y)*S(23.,53.,p.z);
-            vec2 skin=uv+vec2(0.,cheekLift*3.7*S(12.,44.,x));
-            float field=.92+.27*grain(skin*.079);
-            float spots=sunSpots(skin,6.63,.71)+.56*sunSpots(skin+27.51,4.04,.44);
+            float field=.92+.27*grain(uv*.079);
+            float spots=sunSpots(uv,6.63,.71)+.56*sunSpots(uv+27.51,4.04,.44);
             pigment*=1.-vec3(.44,.59,.65)*min(.86,field*mask*spots);
         }
         pigment*=1.+vec3(.029,.034,.031)*grain(uv*.059)*cheekArea;
@@ -200,6 +217,11 @@ vec3 enamelColor(vec3 p,vec3 n){
     float glancing=1.-sat(headEye.z);
     float margin=min(high,low)-.158*depth;
     shade*=1.-glancing*(.224+.17*S(6.,.1,margin));
+    // The backs of the incisors and the lateral teeth receive
+    // little direct light, even when the jaw opens fully.
+    shade*=1.-.62*S(1.,17.,jawDrop)*S(7.,15.,depth);
+    shade*=1.-S(14.,33.,arc)*(.45*S(0.,1.,glancing)+.19*laugh);
+    shade*=1.-.17*laugh*S(22.,6.,margin)*S(.24,.8,glancing);
     shade*=.74+.26*sat(dot(n,normalize(vec3(.17,-.25,1.))));
     float canine=bell((arc-25.8)/7.);
     float cool=S(-3.4,.38,v+.26*grain(p.xy*.62));
@@ -218,6 +240,7 @@ vec3 enamelColor(vec3 p,vec3 n){
     return mix(vec3(.167,.051,.055),color,S(.061,.42,shade)*exposure);
 }
 vec3 nasal(vec3 c,vec3 h){
+    h.xy=nasalRest(h.xy);
     float x=abs(h.x),y=h.y;
     float nostril=S(2.44,-.19,naris(h))*S(292.9,295.1,y);
     float groove=G((x-27.6+.047*sq(y-290.))/2.5,(y-291.)/7.7);
